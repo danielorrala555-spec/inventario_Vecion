@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Mi inventario</title>
+        <link rel="stylesheet" href="styles.css">
+    </head>
+    <body>
+<p id="authStatus" role="status">Verificando sesión… <a href="login.html">Ir al inicio de sesión</a></p>
+<div id="inventory" style="display:none">
+        <aside>
+            <h2>▣ Mi negocio</h2>
+            <label for="business">Inventario</label>
+            <select id="business">
+                <option value="0">Negocio principal</option>
+                <option value="1">Segundo negocio</option>
+            </select>
+            <nav id="nav"></nav>
+<button id="logout" type="button">Cerrar sesión</button>
+        </aside>
+        <main>
+            <header>
+                <img id="businessLogo" class="header-logo" alt="Logotipo" hidden><span id="businessName">Negocio principal</span>
+                <button id="sale" class="sale-primary"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h3l3 13h12l2-9H6"/><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/></svg> Nueva venta</button>
+            </header>
+            <section id="content"></section>
+        </main>
+        <dialog id="modal">
+            <form id="form"></form>
+        </dialog>
+        </div>
+        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+        <script src="supabase.js"></script>
+
+        <script src="auth-guard.js"></script>
+    </body>
+</html>
