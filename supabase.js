@@ -84,3 +84,57 @@ async function eliminarCategoria(negocioId, categoriaId) {
 
     if (error) throw error;
 }
+
+// Consulta de gestión paginada, autorizada por la RPC existente.
+async function obtenerProductosGestion(negocioId) {
+    const rows = [];
+    const size = 200;
+    for (let offset = 0; ; offset += size) {
+        const { data, error } = await supabaseClient
+            .rpc('consultar_productos_gestion', { p_negocio_id: negocioId })
+            .eq('negocio_id', negocioId)
+            .order('id', { ascending: true })
+            .range(offset, offset + size - 1);
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error('Respuesta de productos inválida');
+        rows.push(...data);
+        if (data.length < size) return rows;
+    }
+}
+
+// Registro mediante la función segura de la base de datos.
+async function registrarProductoGestion(args) {
+    const { data, error } = await supabaseClient.rpc('registrar_producto', args);
+    if (error) throw error;
+    if (!data) throw new Error('No se confirmó el identificador del producto');
+    return data;
+}
+// ==========================================
+// CONFIGURACIÓN DE CÓDIGOS DE PRODUCTOS
+// ==========================================
+
+async function obtenerConfiguracionCodigo(negocioId) {
+    const { data, error } = await supabaseClient
+        .rpc('consultar_codigo_automatico', { p_negocio_id: negocioId });
+
+    if (error) throw error;
+
+    return data;
+}
+async function configurarCodigoAutomatico(negocioId, activar) {
+    if (!negocioId || typeof activar !== 'boolean') {
+        throw new Error('Parámetros de configuración inválidos.');
+    }
+
+    const { data, error } = await supabaseClient.rpc(
+        'configurar_codigo_automatico',
+        {
+            p_negocio_id: negocioId,
+            p_activar: activar
+        }
+    );
+
+    if (error) throw error;
+
+    return data;
+}
