@@ -73,6 +73,15 @@ async function product(id) {
                         : 'required placeholder="Ingresa el código interno"'}>
             </label>
 
+            <div>
+                <label for="productBarcode">Código de barras (opcional)</label>
+                <div class="barcode-row">
+                    <input id="productBarcode" name="barcode" type="text"
+                        placeholder="Ej. 7861234567890">
+                    <button type="button" id="scanProduct">📷 Escanear</button>
+                </div>
+            </div>
+
             <label>Nombre *
                 <input name="name" required>
             </label>
@@ -104,7 +113,7 @@ async function product(id) {
 
         </div>
 
-        <p>Fotografías, código de barras y campos adicionales:
+        <p>Fotografías y campos adicionales:
             pendientes de integración.</p>
 
         <p id="error" role="alert"></p>
@@ -119,6 +128,123 @@ async function product(id) {
 
     form.oninput = () => dirty = true;
 
+    const barcodeInput = form.querySelector('#productBarcode');
+    const scanButton = form.querySelector('#scanProduct');
+
+    const internalInput = form.querySelector('input[name="code"]');
+    let checkedInternal = null, duplicateInternal = null;
+    let checkedCode = null, duplicateCode = null;
+    const valid = () => modal.open && barcodeInput.isConnected && current === index;
+    const internalState = { input: internalInput, column: 'codigo', label: 'código interno', revision: 0, active: null };
+    const barcodeState = { input: barcodeInput, column: 'codigo_barras', label: 'código de barras', revision: 0, active: null };
+    const statesManual = [internalState, barcodeState];
+    let messageOwner = null;
+    function invalidate(state, clearCache = true) {
+        state.revision++;
+        state.active = null;
+        if (clearCache) {
+            if (state === internalState) { checkedInternal = null; duplicateInternal = null; }
+            else { checkedCode = null; duplicateCode = null; }
+        }
+        if (messageOwner === state && valid() && !busy && !pending) {
+            $('error').textContent = '';
+            messageOwner = null;
+        }
+    }
+    async function checkManual(state) {
+        const code = state.input.value.trim();
+        const checked = state === internalState ? checkedInternal : checkedCode;
+        if (!valid() || busy || pending || !code || checked === code || state.active?.code === code) return;
+        const request = { code, revision: ++state.revision };
+        state.active = request;
+        const fresh = () => valid() && !busy && !pending && state.active === request &&
+            state.revision === request.revision && state.input.value.trim() === code;
+        messageOwner = state;
+        $('error').textContent = 'Consultando ' + state.label + '…';
+        try {
+            const { data, error } = await supabaseClient
+                .rpc('consultar_productos_gestion', { p_negocio_id: negocio })
+                .eq('negocio_id', negocio).eq(state.column, code).limit(1);
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Respuesta inválida');
+            if (!fresh()) return;
+            const duplicate = data[0] ?? null;
+            if (state === internalState) {
+                checkedInternal = code; duplicateInternal = duplicate ? code : null;
+            } else {
+                checkedCode = code; duplicateCode = duplicate ? code : null;
+            }
+            if (messageOwner === state) { $('error').textContent = ''; messageOwner = null; }
+            if (duplicate && !document.querySelector('dialog.registered-product[open]'))
+                mostrarProductoDuplicado(duplicate, index, state === barcodeState ? code : '', scanButton);
+        } catch (error) {
+            console.error(error);
+            if (fresh() && messageOwner === state) {
+                $('error').textContent = 'No se pudo consultar el ' + state.label + '. Intenta nuevamente.';
+                messageOwner = null;
+            }
+        } finally {
+            if (state.active === request) state.active = null;
+        }
+    }
+    for (const state of statesManual) {
+        if (state === internalState && automatico) continue;
+        state.input.addEventListener('input', () => invalidate(state));
+        state.input.addEventListener('blur', e => {
+            if (e.relatedTarget === scanButton || e.relatedTarget === $('cancel')) return;
+            void checkManual(state);
+        });
+    }
+    async function checkBarcode(raw, scanned = false) {
+        const code = String(raw ?? '').trim();
+        if (!valid() || busy || pending || !code) return;
+        if (!scanned) return checkManual(barcodeState);
+        invalidate(internalState, false);
+        invalidate(barcodeState, false);
+        const controls = [...form.querySelectorAll('input,select,button')];
+        const states = controls.map(x => x.disabled);
+        busy = true;
+        controls.forEach(x => x.disabled = true);
+        $('error').textContent = 'Consultando código de barras…';
+        let duplicate = null;
+        try {
+            const { data, error } = await supabaseClient
+                .rpc('consultar_productos_gestion', { p_negocio_id: negocio })
+                .eq('negocio_id', negocio)
+                .eq('codigo_barras', code)
+                .limit(1);
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Respuesta inválida');
+            if (!valid()) return;
+            if (data.length) {
+                duplicate = data[0];
+                
+                $('error').textContent = '';
+            } else {
+                barcodeInput.value = code;
+                if (scanned) barcodeInput.dispatchEvent(new Event('input', { bubbles: true }));
+                checkedCode = code;
+                duplicateCode = null;
+                $('error').textContent = '';
+            }
+        } catch (error) {
+            console.error(error);
+            if (valid()) $('error').textContent = 'No se pudo consultar el código. Intenta nuevamente.';
+        } finally {
+            busy = false;
+            controls.forEach((x, i) => x.disabled = states[i]);
+        }
+        if (duplicate && valid()) mostrarProductoDuplicado(duplicate, index, code, scanButton);
+    }
+    scanButton.onclick = () => {
+        if (busy || pending || !modal.open) return;
+        if (typeof scanBarcode !== 'function') {
+            $('error').textContent = 'El lector no está disponible.';
+            return;
+        }
+        scanBarcode(code => checkBarcode(code, true));
+    };
+
     const close = () => {
         if (busy) return;
 
@@ -130,6 +256,7 @@ async function product(id) {
         if (!pending && dirty &&
             !confirm('¿Descartar cambios?')) return;
 
+        statesManual.forEach(state => invalidate(state, false));
         modal.close();
     };
 
@@ -145,6 +272,21 @@ async function product(id) {
 
         if (busy) return;
 
+        if (!pending && statesManual.some(state => state.active)) {
+            $('error').textContent = 'Espera a que termine la validación de códigos y vuelve a guardar.';
+            return;
+        }
+
+        if (!pending && !automatico && duplicateInternal && internalInput.value.trim() === duplicateInternal) {
+            $('error').textContent = 'Este código interno ya está registrado. Cambia el código para continuar.';
+            return;
+        }
+
+        if (!pending && duplicateCode && barcodeInput.value.trim() === duplicateCode) {
+            $('error').textContent = 'Este código de barras ya está registrado. Cambia el código para continuar.';
+            return;
+        }
+
         if (!pending) {
             const f = new FormData(form);
             const str = k => String(f.get(k) ?? '').trim();
@@ -154,6 +296,7 @@ async function product(id) {
                 p_negocio_id: negocio,
                 p_categoria_id: str('category'),
                 p_codigo: automatico ? null : str('code'),
+                p_codigo_barras: str('barcode') || null,
                 p_nombre: str('name'),
                 p_precio_venta: Number(str('price')),
                 p_stock_inicial: Number(str('stock'))
@@ -207,6 +350,7 @@ async function product(id) {
 
                 form.querySelectorAll('input,select')
                     .forEach(x => x.disabled = false);
+                scanButton.disabled = false;
             }
 
             $('cancel').disabled = false;
@@ -437,8 +581,24 @@ $('categorySettings').closest('section').before(codigoPanel);
 const codigoSwitch = codigoPanel.querySelector('#codigoAutomatico');
 const estadoCodigo = codigoPanel.querySelector('#estadoCodigo');
 
-codigoSwitch.onchange = () => {
+codigoSwitch.onchange = async () => {
+    const wanted = codigoSwitch.checked;
     codigoSwitch.checked = codigoSwitch.dataset.confirmado === 'true';
+    codigoSwitch.disabled = true;
+    estadoCodigo.textContent = 'Guardando configuración…';
+    try {
+        const confirmed = await configurarCodigoAutomatico(businessIds[index], wanted);
+        if (confirmed !== wanted) throw new Error('Cambio no confirmado');
+        if (!codigoPanel.isConnected || current !== index) return;
+        codigoSwitch.checked = confirmed;
+        codigoSwitch.dataset.confirmado = String(confirmed);
+        estadoCodigo.textContent = confirmed ? 'Modo automático activado.' : 'Modo manual activado.';
+        codigoSwitch.disabled = false;
+    } catch (error) {
+        console.error(error);
+        if (!codigoPanel.isConnected || current !== index) return;
+        estadoCodigo.textContent = 'No se pudo confirmar el cambio. Vuelve a abrir Configuración.';
+    }
 };
 
 obtenerConfiguracionCodigo(businessIds[index])
@@ -451,6 +611,7 @@ obtenerConfiguracionCodigo(businessIds[index])
 
         codigoSwitch.checked = automatico;
         codigoSwitch.dataset.confirmado = String(automatico);
+        codigoSwitch.disabled = false;
 
         estadoCodigo.textContent = automatico
             ? 'Modo automático activado.'
@@ -474,3 +635,49 @@ document.querySelectorAll('[data-cat-rename]').forEach(b=>b.onclick=()=>{const o
 document.querySelectorAll('[data-cat-remove]').forEach(b=>b.onclick=()=>{const c=b.dataset.catRemove;if(cloudProducts[index].some(p=>p.category===c)||d.products.some(p=>p.category===c))return msg('Reasigna los productos antes de eliminar esta categoría.');const row=cloudCategories[index].find(x=>x.nombre===c);if(row&&confirm('¿Eliminar la categoría '+c+'?'))categoryAction(()=>eliminarCategoria(businessIds[index],row.id))});$('localBackup').onclick=()=>{const stamp=new Date().toISOString(),blob=new Blob([JSON.stringify({version:'2.4.1',exportedAt:stamp,business:d},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='inventario-respaldo-'+stamp.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);commit({lastBackup:stamp})};}
 
 refreshCategories(current);
+
+function mostrarProductoDuplicado(p, index, code, scanButton) {
+ const d=document.createElement('dialog');
+ d.className='registered-product';
+ d.setAttribute('aria-labelledby','registered-title');
+ const stock=p.stock==null?null:Number(p.stock), min=p.stock_minimo??db().settings?.minStock??5;
+ const low=stock!==null&&stock<=min;
+ const status=stock===null?'Sin datos':stock===0?'Agotado':low?'Stock bajo':'Disponible';
+ const val=v=>esc(v==null||v===''?'—':v);
+ const price=v=>v==null?'—':money(v);
+ const cat=cloudCategories[index].find(c=>c.id===p.categoria_id)?.nombre;
+ const photo=/^https:\/\//i.test(p.foto_url||'')?p.foto_url:null;
+ const field=(icon,label,value)=>`<div class="rp-field"><span aria-hidden="true">${icon}</span><div><small>${label}</small><strong>${value}</strong></div></div>`;
+ d.innerHTML=`<header><span class="rp-alert">!</span><div><h2 id="registered-title">Este producto ya está registrado</h2><p>Consulta de producto · Solo lectura</p></div><button type="button" class="rp-x" aria-label="Cerrar">×</button></header>
+ <div class="rp-body"><div class="rp-photo">${photo?`<img src="${esc(photo)}" alt="${val(p.nombre)}">`:'Sin foto'}</div>
+ <div class="rp-name"><h3>${val(p.nombre)}</h3><span class="rp-status ${low?'rp-low':''}">${status}</span></div>
+ <div class="rp-codes">${field('▥','Código',val(p.codigo))}${field('▥','Código de barras',val(p.codigo_barras??code))}</div>
+ <div class="rp-metrics"><div class="rp-stock ${low?'rp-low':''}"><small>◇ Stock actual</small><strong>${val(stock)}</strong></div><div class="rp-price"><small>◇ Precio de venta</small><strong>${price(p.precio_venta)}</strong></div></div>
+ <div class="rp-details">${field('◇','Categoría',val(cat))}${field('▣','Proveedor',val(p.proveedor_nombre))}${field('◎','Precio de compra',price(p.precio_compra))}${field('▱','Stock mínimo',val(min))}${field('▤','Descripción',val(p.descripcion))}</div></div>
+ <footer><button type="button" class="rp-cancel">Cancelar</button><button type="button" class="rp-scan">▣ Escanear otro producto</button></footer>`;
+ if(!document.getElementById('registered-product-css')){
+ const s=document.createElement('style');s.id='registered-product-css';s.textContent=`
+ dialog.registered-product{box-sizing:border-box;width:min(820px,calc(100% - 32px));max-height:90dvh;margin:auto;padding:0;border:0;border-radius:18px;background:#fff;color:#172033;overflow:auto;box-shadow:0 24px 70px #0005}
+ .registered-product::backdrop{background:#11182799}
+ .registered-product header{display:flex;align-items:center;gap:14px;padding:22px 26px;background:#f1f5ff}
+ .registered-product h2{font-size:clamp(18px,3vw,26px);color:#c81e1e;margin:0}.registered-product p{margin:4px 0 0;color:#475569}
+ .rp-alert{border:3px solid #c81e1e;color:#c81e1e;border-radius:50%;width:36px;height:36px;display:grid;place-items:center;font-size:24px;font-weight:bold;flex-shrink:0}
+ .registered-product .rp-x{margin-left:auto;background:transparent;border:0;font-size:25px;color:#172033;padding:4px}
+ .rp-body{display:grid;grid-template-columns:27% minmax(0,1fr) 20%;gap:14px 22px;padding:24px 28px}
+ .rp-photo{grid-column:1;grid-row:1/4;min-height:240px;background:#f1f5f9;border-radius:10px;display:grid;place-items:center;color:#64748b;overflow:hidden}.rp-photo img{width:100%;height:100%;max-height:300px;object-fit:cover}
+ .rp-name{grid-column:2/4;display:flex;align-items:center;justify-content:space-between;gap:8px}.rp-name h3{margin:0;font-size:24px;overflow-wrap:anywhere}
+ .rp-status{background:#dcfce7;color:#166534;border-radius:30px;padding:6px 12px;font-size:12px;font-weight:700}
+ .rp-codes,.rp-details{grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+ .rp-details{grid-row:3}.rp-details .rp-field:last-child{grid-column:1/-1}
+ .rp-field{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid #e2e8f0;min-width:0}.rp-field>span{font-size:22px;color:#64748b}.rp-field div{min-width:0}.rp-field small,.rp-field strong{display:block;overflow-wrap:anywhere}.rp-field small{font-size:12px;color:#475569}.rp-field strong{font-size:14px}
+ .rp-metrics{grid-column:3;grid-row:2/4;display:flex;flex-direction:column;gap:12px}.rp-metrics>div{border-radius:10px;padding:14px 8px;text-align:center}.rp-metrics small{display:block;font-weight:700}.rp-metrics strong{display:block;font-size:32px;line-height:1.4}.rp-stock{background:#dcfce7;color:#166534}.rp-price{background:#dbeafe;color:#0755c7}.registered-product .rp-low{background:#fee2e2;color:#b91c1c}
+ .registered-product footer{display:flex;justify-content:center;gap:14px;padding:16px 24px 22px;border-top:1px solid #e2e8f0}.registered-product footer button{border:0;border-radius:10px;padding:13px 24px;font-weight:700;cursor:pointer}.rp-cancel{background:#e2e8f0;color:#172033}.rp-scan{background:#0755cf;color:white}
+ @media(max-width:650px){dialog.registered-product{width:100%;max-width:100%;max-height:92dvh;margin:auto 0 0;border-radius:22px 22px 0 0}.registered-product header{padding:22px 16px 12px;gap:10px}.registered-product header:before{content:'';position:absolute;top:7px;left:45%;width:10%;height:4px;border-radius:5px;background:#94a3b8}.rp-body{grid-template-columns:92px minmax(0,1fr);gap:8px 14px;padding:12px 16px}.rp-photo{grid-column:1;grid-row:1/3;min-height:100px;max-height:120px}.rp-name{grid-column:2;grid-row:1}.rp-name h3{font-size:18px}.rp-codes{grid-column:2;grid-row:2;grid-template-columns:1fr}.rp-codes .rp-field{padding:3px 0;border:0}.rp-metrics{grid-column:1/-1;grid-row:3;flex-direction:row}.rp-metrics>div{flex:1}.rp-details{grid-column:1/-1;grid-row:4;grid-template-columns:1fr}.rp-details .rp-field div{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:8px}.registered-product footer{flex-direction:column;padding:12px 16px max(18px,env(safe-area-inset-bottom));gap:8px}}
+ `;document.head.append(s);}
+ document.body.append(d);
+ let again=false;
+ d.querySelector('.rp-cancel').onclick=d.querySelector('.rp-x').onclick=()=>d.close();
+ d.querySelector('.rp-scan').onclick=()=>{again=true;d.close()};
+ d.addEventListener('close',()=>{d.remove();if(again&&scanButton.isConnected&&!scanButton.disabled)scanButton.click();else if(scanButton.isConnected)scanButton.focus()},{once:true});
+ d.showModal();
+}
