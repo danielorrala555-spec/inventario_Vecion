@@ -66,14 +66,12 @@ async function product(id) {
 
         <div class="product-grid">
 
-            <label>Código interno
-                <input name="code" maxlength="100" placeholder="Escribe el código interno">
+            <label>Código interno ${automatico ? '' : '*'}
+                <input name="code" maxlength="100"
+                    ${automatico
+                        ? 'readonly placeholder="Se generará al guardar"'
+                        : 'required placeholder="Ingresa el código interno"'}>
             </label>
-            <label>Código de barras (opcional)
-                <span class="barcode-row"><input name="barcode" maxlength="100" autocomplete="off">
-                <button type="button" id="scanProduct">📷 Escanear</button></span>
-            </label>
-            ${automatico ? '<button type="button" id="generateProductCode">Generar código automático</button>' : ''}
 
             <label>Nombre *
                 <input name="name" required>
@@ -106,7 +104,7 @@ async function product(id) {
 
         </div>
 
-        <p>Fotografías y campos adicionales:
+        <p>Fotografías, código de barras y campos adicionales:
             pendientes de integración.</p>
 
         <p id="error" role="alert"></p>
@@ -120,22 +118,6 @@ async function product(id) {
     `;
 
     form.oninput = () => dirty = true;
-    $('scanProduct').onclick = () => scanBarcode(code => {
-        if (!modal.open || busy || pending || !form.elements.barcode) return;
-        form.elements.barcode.value = code;
-        if (!form.elements.code.value.trim()) form.elements.code.value = code;
-        dirty = true;
-    });
-    if (automatico) $('generateProductCode').onclick = () => {
-        const codes = new Set(cloudProducts[index].map(p => String(p.code || '').trim()));
-        let max = 0;
-        for (const code of codes) if (/^P[0-9]+$/.test(code)) {
-            const n = Number(code.slice(1));
-            if (Number.isSafeInteger(n) && n < Number.MAX_SAFE_INTEGER) max = Math.max(max,n);
-        }
-        form.elements.code.value = 'P' + String(max + 1).padStart(3,'0');
-        dirty = true;
-    };
 
     const close = () => {
         if (busy) return;
@@ -171,8 +153,7 @@ async function product(id) {
                 p_operacion_id: crypto.randomUUID(),
                 p_negocio_id: negocio,
                 p_categoria_id: str('category'),
-                p_codigo: str('code') || str('barcode'),
-                p_codigo_barras: str('barcode') || null,
+                p_codigo: automatico ? null : str('code'),
                 p_nombre: str('name'),
                 p_precio_venta: Number(str('price')),
                 p_stock_inicial: Number(str('stock'))
@@ -183,7 +164,7 @@ async function product(id) {
             }
 
             if (
-                !args.p_codigo ||
+                (!automatico && !args.p_codigo) ||
                 !args.p_nombre ||
                 !cloudCategories[index].some(
                     c => c.id === args.p_categoria_id
@@ -224,7 +205,7 @@ async function product(id) {
             if (definitive) {
                 pending = null;
 
-                form.querySelectorAll('input,select,button')
+                form.querySelectorAll('input,select')
                     .forEach(x => x.disabled = false);
             }
 
@@ -456,22 +437,8 @@ $('categorySettings').closest('section').before(codigoPanel);
 const codigoSwitch = codigoPanel.querySelector('#codigoAutomatico');
 const estadoCodigo = codigoPanel.querySelector('#estadoCodigo');
 
-codigoSwitch.onchange = async () => {
-    const wanted = codigoSwitch.checked;
+codigoSwitch.onchange = () => {
     codigoSwitch.checked = codigoSwitch.dataset.confirmado === 'true';
-    codigoSwitch.disabled = true;
-    estadoCodigo.textContent = 'Guardando…';
-    try {
-        const confirmed = await configurarCodigoAutomatico(businessIds[index], wanted);
-        if (typeof confirmed !== 'boolean') throw new Error('Respuesta inválida');
-        codigoSwitch.checked = confirmed;
-        codigoSwitch.dataset.confirmado = String(confirmed);
-        estadoCodigo.textContent = confirmed ? 'Modo automático activado.' : 'Modo manual activado.';
-        codigoSwitch.disabled = false;
-    } catch (error) {
-        console.error(error);
-        estadoCodigo.textContent = 'No se pudo confirmar el cambio. Vuelve a abrir Configuración.';
-    }
 };
 
 obtenerConfiguracionCodigo(businessIds[index])
@@ -484,7 +451,6 @@ obtenerConfiguracionCodigo(businessIds[index])
 
         codigoSwitch.checked = automatico;
         codigoSwitch.dataset.confirmado = String(automatico);
-        codigoSwitch.disabled = false;
 
         estadoCodigo.textContent = automatico
             ? 'Modo automático activado.'

@@ -115,11 +115,14 @@ async function registrarProductoGestion(args) {
 
 async function obtenerConfiguracionCodigo(negocioId) {
     const { data, error } = await supabaseClient
-        .rpc('consultar_codigo_automatico', { p_negocio_id: negocioId });
+        .from('configuracion')
+        .select('generar_codigo_automatico')
+        .eq('negocio_id', negocioId)
+        .single();
 
     if (error) throw error;
 
-    return data;
+    return data.generar_codigo_automatico;
 }
 async function configurarCodigoAutomatico(negocioId, activar) {
     if (!negocioId || typeof activar !== 'boolean') {
