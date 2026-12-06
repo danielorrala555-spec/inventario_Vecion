@@ -3,12 +3,13 @@
   try {
     const { data, error } = await supabaseClient.auth.getUser();
     if (error || !data.user) return fail();
-    const { data: profile, error: profileError } = await supabaseClient.from('usuarios').select('rol,activo').eq('id',data.user.id).single();
-    if (profileError || !profile?.activo || profile.rol !== 'administrador') {
+    const { data: profile, error: profileError } = await supabaseClient.from('usuarios').select('rol,activo,negocio_id').eq('id',data.user.id).single();
+    if (profileError || !profile?.activo || !['administrador','empleado','vendedor'].includes(profile.rol) || (profile.rol !== 'administrador' && !profile.negocio_id)) {
       await supabaseClient.auth.signOut();
-      document.getElementById('authStatus').textContent = 'Acceso no disponible. Esta versión de prueba requiere un administrador activo.';
+      document.getElementById('authStatus').textContent = 'Acceso no disponible. Se requiere un usuario activo y autorizado.';
       return;
     }
+    window.inventoryProfile = Object.freeze(profile);
     document.getElementById('logout').onclick = async () => {
       document.body.style.visibility = 'hidden';
       const {error} = await supabaseClient.auth.signOut();

@@ -1,0 +1,8 @@
+Inventario 2.4.8 — integración de proveedores (demo)
+Servir por localhost o HTTPS, no abrir como file://. Desde esta carpeta: python3 -m http.server 8000; abrir http://localhost:8000/login.html.
+Usa el proyecto Supabase existente y las cuentas de prueba. No requiere SQL adicional para proveedores si las RPC y políticas ya están instaladas.
+Administrador: registrar con código único, editar, desactivar, reactivar, recargar y cambiar de negocio. Comprobar tabla proveedores e historial en Supabase.
+Empleado: solo módulo proveedores, negocio asignado, consultar y registrar. Vendedor: solo consulta. No se habilitan otros módulos para estos roles.
+Probar dos pestañas, edición con versión antigua y reintento ante error de red. No usar datos reales.
+No se migran ni borran datos locales antiguos. Clientes y calendario conservan su lógica anterior. Selector de proveedor en productos y movimientos queda pendiente; no se modifican RPC de productos. La copia local no es respaldo de Supabase.
+Validación realizada: sintaxis JavaScript; no se ha ejecutado contra Supabase ni con cuentas reales. Conservar el ZIP original. Se excluye .git y metadatos de macOS.

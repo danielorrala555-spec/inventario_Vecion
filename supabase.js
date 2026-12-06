@@ -19,7 +19,7 @@ const TIPO_SECUNDARIO = 'secundario';
 async function obtenerNegocioPorTipo(tipo) {
     const { data, error } = await supabaseClient
         .from('negocios')
-        .select('id, tipo')
+        .select('id, tipo, stock_minimo_general')
         .eq('tipo', tipo)
         .single();
 
@@ -139,5 +139,48 @@ async function configurarCodigoAutomatico(negocioId, activar) {
 
     if (error) throw error;
 
+    return data;
+}
+
+// Edición mediante la RPC segura; conserva los detalles de error de Supabase.
+async function editarProductoGestion(args) {
+    const { data, error } = await supabaseClient.rpc('editar_producto', args);
+    if (error) throw error;
+    if (!(typeof data === 'number' && Number.isSafeInteger(data) && data >= 2) &&
+        !(typeof data === 'string' && /^[0-9]+$/.test(data) && BigInt(data) >= 2n)) {
+        throw new Error('No se confirmó la versión resultante del producto');
+    }
+    return data;
+}
+
+async function actualizarStockMinimoGeneral(negocioId, minimo) {
+    if (!negocioId || !Number.isInteger(minimo) || minimo < 0 || minimo > 2147483647)
+        throw new Error('Stock mínimo inválido');
+    const {data, error} = await supabaseClient.rpc('actualizar_stock_minimo_general', {
+        p_negocio_id: negocioId, p_stock_minimo: minimo
+    });
+    if (error) throw error;
+    if (data !== minimo) throw new Error('Respuesta no confirmada');
+    return data;
+}
+
+
+// Proveedores: lectura RLS y escritura exclusivamente mediante RPC.
+async function obtenerProveedores(negocioId) {
+    if (!negocioId) throw new Error('Negocio no disponible');
+    const rows = [], size = 200;
+    for (let offset = 0; ; offset += size) {
+        const {data,error} = await supabaseClient.from('proveedores').select('*')
+            .eq('negocio_id',negocioId).order('nombre').order('id').range(offset,offset+size-1);
+        if(error) throw error;
+        if(!Array.isArray(data)) throw new Error('Respuesta inválida');
+        rows.push(...data);
+        if(data.length<size) return rows;
+    }
+}
+async function ejecutarProveedorRPC(nombre,args) {
+    const {data,error}=await supabaseClient.rpc(nombre,args);
+    if(error) throw error;
+    if(nombre==='registrar_proveedor' ? typeof data!=='string' || !/^[0-9a-f-]{36}$/i.test(data) : !/^[1-9][0-9]*$/.test(String(data)) || (typeof data==='number'&&!Number.isSafeInteger(data))) throw new Error('Resultado no confirmado');
     return data;
 }
