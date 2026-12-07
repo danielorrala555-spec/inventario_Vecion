@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), money=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD'}), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let data;try{data=JSON.parse(localStorage.getItem('inventario-demo-v1'))}catch{};if(!Array.isArray(data)||data.length!==2)data=[{products:[],sales:[]},{products:[],sales:[]}];let current=0,page='Dashboard';const db=()=>data[current];const save=()=>localStorage.setItem('inventario-demo-v1',JSON.stringify(data));const pages=['Dashboard','Productos','Movimientos','Clientes','Proveedores','Calendario','Reportes','Configuración'];
+let data;try{data=JSON.parse(localStorage.getItem('inventario-demo-v1'))}catch{};if(!Array.isArray(data)||data.length!==2)data=[{products:[],sales:[]},{products:[],sales:[]}];let current=0,page='Dashboard';const db=()=>data[current];const save=()=>localStorage.setItem('inventario-demo-v1',JSON.stringify(data));const pages=['Dashboard','Productos','Ventas','Movimientos','Clientes','Proveedores','Calendario','Reportes','Configuración'];
 // Códigos visibles independientes de los identificadores históricos.
 function ensureProductCodes(d){
  const used=new Set(); let max=Number(d.productCodeCounter)||0;
@@ -9,7 +9,7 @@ function ensureProductCodes(d){
 }
 for(const d of data)ensureProductCodes(d);
 const productCode=p=>p.code||p.id;
-function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}">${p}</button>`).join('');refreshBusiness();let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){let low=cloudProducts[current].filter(p=>isLowStock(p)), today=[];$('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Ventas de hoy<strong>Pendiente</strong></div><div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div><div class="card">Ventas realizadas hoy<strong>Pendiente</strong></div></div><div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
+function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Ventas','Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}" aria-label="${p}" title="${p}">${navIcon(p)}<span class="nav-label">${p}</span></button>`).join('');refreshBusiness();$('sale').hidden=page==='Ventas';let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){let low=cloudProducts[current].filter(p=>isLowStock(p)), today=[];$('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Ventas de hoy<strong>Pendiente</strong></div><div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div><div class="card">Ventas realizadas hoy<strong>Pendiente</strong></div></div><div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Ventas'){salesPage()}else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
 const searchText=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const isLowStock=p=>p.stock<=(p.minStock??cloudMinimums[current]);
 function productsPage(){
@@ -550,7 +550,7 @@ async function product(id) {
 
     modal.showModal();
 }
-$('nav').onclick=e=>{if(!categoryBusy&&e.target.dataset.page){page=e.target.dataset.page;refreshCategories(current)}};$('business').onchange=e=>{refreshCategories(Number(e.target.value))};$('content').onclick=e=>{if(e.target.dataset.edit)product(e.target.dataset.edit)};
+$('nav').onclick=e=>{const target=e.target.closest('button[data-page]');if(!categoryBusy&&target){page=target.dataset.page;if(page==='Ventas')render();else refreshCategories(current)}};$('business').onchange=e=>{refreshCategories(Number(e.target.value))};$('content').onclick=e=>{if(e.target.dataset.edit)product(e.target.dataset.edit)};
 function newSale(){
  if(true){alert('Ventas pendientes de conexión.');return;}
  const d=db(), cart=new Map(), form=$('form'), modal=$('modal');
@@ -647,7 +647,7 @@ function movement(incoming){
  try{save()}catch{d.products=old;d.movements=prev;error('No se pudo guardar el movimiento.');return}modal.close();render();
  };draw();modal.showModal();
 }
-$('sale').onclick=newSale; $('sale').disabled=true; $('sale').title='Ventas pendientes de conexión';
+$('sale').onclick=()=>{if(categoryBusy)return;if(page==='Ventas'){ $('posSearch')?.focus();return;}page='Ventas';render();}; $('sale').disabled=false; $('sale').title='Nueva venta';
 
 async function clientsPage(){
  const index=current, negocio=businessIds[index], role=window.inventoryProfile?.rol || 'administrador';
@@ -657,13 +657,13 @@ async function clientsPage(){
  let rows=[], ready=false;
  const fresh=()=>table.isConnected&&current===index&&page==='Clientes'&&businessIds[index]===negocio;
  function draw(){if(!fresh()||!ready)return;const q=searchText($('clientSearch').value),filter=$('clientFilter').value;
- table.innerHTML=`<div class="tablewrap"><table><thead><tr>${['Código','Nombre','Identificación','Teléfono','Correo','Dirección','Estado','Acciones'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.filter(c=>(!filter||String(c.activo)===filter)&&[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo].some(v=>searchText(v).includes(q))).map(c=>`<tr>${[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo,c.direccion].map(v=>`<td>${esc(v||'—')}</td>`).join('')}<td>${c.activo?'Activo':'Inactivo'}</td><td><button data-client-details="${esc(c.id)}">Ver detalles</button> ${admin?`<button data-client-edit="${esc(c.id)}">Editar</button> <button data-client-state="${esc(c.id)}">${c.activo?'Desactivar':'Reactivar'}</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8">No hay clientes que coincidan.</td></tr>'}</tbody></table></div>`;}
+ table.innerHTML=`<div class="tablewrap"><table><thead><tr>${['Código','Nombre','Identificación','Teléfono','Correo','Dirección','Estado','Acciones'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.filter(c=>(!filter||String(c.activo)===filter)&&[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo].some(v=>searchText(v).includes(q))).map(c=>`<tr class="${c.activo?'client-active':'client-inactive'}">${[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo,c.direccion].map(v=>`<td>${esc(v||'—')}</td>`).join('')}<td><span class="client-status">${c.activo?'Activo':'Inactivo'}</span></td><td><button data-client-details="${esc(c.id)}">Ver detalles</button> ${admin?`<button data-client-edit="${esc(c.id)}">Editar</button> <button data-client-state="${esc(c.id)}">${c.activo?'Desactivar':'Reactivar'}</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8">No hay clientes que coincidan.</td></tr>'}</tbody></table></div>`;}
  $('clientSearch').oninput=draw;$('clientFilter').onchange=draw;$('clientReload').onclick=()=>clientsPage();
  if(add)add.onclick=()=>{if(fresh()&&ready)clientForm(negocio,null);};
  table.onclick=e=>{if(!ready||!fresh())return;const c=rows.find(x=>x.id===(e.target.dataset.clientDetails||e.target.dataset.clientEdit||e.target.dataset.clientState));if(!c)return;if(e.target.dataset.clientDetails){clientDetails(c);return;}if(!admin)return;if(e.target.dataset.clientEdit)clientForm(negocio,c);else clientForm(negocio,c,true);};
  try{rows=await obtenerClientes(negocio);if(!fresh())return;ready=true;status.textContent=`${rows.length} cliente(es) en Supabase.`;if(add)add.disabled=false;draw();}catch(e){if(fresh())status.textContent='No se pudo cargar: '+(e.message||'Error de conexión');}
 }
-function clientForm(negocio,c,stateOnly=false){
+function clientForm(negocio,c,stateOnly=false,onSaved=null,onUncertain=null){
  const form=$('form'),modal=$('modal'),role=window.inventoryProfile?.rol||'administrador';
  if(modal.open||!negocio||businessIds[current]!==negocio||(c?role!=='administrador':!['administrador','empleado','vendedor'].includes(role)))return;
  const fields=[['codigo','Código *'],['nombre','Nombre o razón social *'],['identificacion','Cédula o RUC'],['telefono','Teléfono'],['correo','Correo'],['direccion','Dirección'],['observaciones','Observaciones']];
@@ -673,14 +673,14 @@ function clientForm(negocio,c,stateOnly=false){
  const msg=$('clientError'),submit=$('clientSubmit'),cancel=$('clientCancel');
  const lock=flag=>form.querySelectorAll('input,textarea').forEach(x=>x.disabled=flag);
  form.oninput=()=>{dirty=true;msg.textContent='';};
- const close=()=>{if(busy)return;if(pending&&!confirm('Resultado incierto. ¿Cerrar y consultar el estado en Supabase?'))return;if(!pending&&dirty&&!confirm('¿Descartar cambios?'))return;modal.close();if(pending)clientsPage();};
+ const close=()=>{if(busy)return;if(pending&&!confirm('Resultado incierto. ¿Cerrar y consultar el estado en Supabase?'))return;if(!pending&&dirty&&!confirm('¿Descartar cambios?'))return;modal.close();if(pending){if(onUncertain)onUncertain();else clientsPage();}};
  cancel.onclick=close;modal.oncancel=e=>{e.preventDefault();close();};
  form.onsubmit=async e=>{e.preventDefault();if(busy||businessIds[current]!==negocio)return;
  if(!pending){const args={p_operacion_id:crypto.randomUUID(),p_negocio_id:negocio};if(c){if(!/^[1-9][0-9]*$/.test(String(c.version))||(typeof c.version==='number'&&!Number.isSafeInteger(c.version))){msg.textContent='Versión inválida. Actualiza la lista.';return;}args.p_cliente_id=c.id;args.p_version_esperada=c.version;}
  if(stateOnly)args.p_activo=!c.activo;else{const f=new FormData(form);for(const [k] of fields)args['p_'+k]=String(f.get(k)||'').trim()||null;if(!args.p_codigo||!args.p_nombre){msg.textContent='Código y nombre obligatorios.';return;}}
  pending=args;}
  busy=true;lock(true);submit.disabled=cancel.disabled=true;msg.textContent='Guardando en Supabase…';
- try{await ejecutarClienteRPC(stateOnly?'cambiar_estado_cliente':c?'editar_cliente':'registrar_cliente',pending);modal.close();await clientsPage();}
+ try{const result=await ejecutarClienteRPC(stateOnly?'cambiar_estado_cliente':c?'editar_cliente':'registrar_cliente',pending);modal.close();if(onSaved){await onSaved(result);}else await clientsPage();}
  catch(err){const definitive=/^(22|23|42|P0)/.test(String(err?.code||''));msg.textContent=(err.message||'Error de conexión')+(definitive?' · Revisa los datos o actualiza la lista.':' · Resultado incierto. Reintenta con la misma operación.');if(definitive){pending=null;lock(false);}submit.textContent=definitive?(stateOnly?'Confirmar':'Guardar cliente'):'Reintentar';}
  finally{busy=false;submit.disabled=cancel.disabled=false;}
  };modal.showModal();
@@ -769,7 +769,7 @@ async function loadCategories(index){
  for(let i=0;i<cloudProducts[index].length;i+=20){await Promise.all(cloudProducts[index].slice(i,i+20).map(async p=>{p.photo=await urlFotoProducto(business.id,p.photoUrl)}));}
 }
 async function refreshCategories(index){
- if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
+ if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Ventas','Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
  if(categoryBusy)return;
  categoryBusy=true;$('business').disabled=true;$('nav').style.pointerEvents='none';
  $('content').textContent='Cargando categorías y productos desde Supabase…';
@@ -877,7 +877,7 @@ document.querySelectorAll('[data-cat-rename]').forEach(b=>b.onclick=()=>{const o
 document.querySelectorAll('[data-cat-remove]').forEach(b=>b.onclick=()=>{const c=b.dataset.catRemove;if(cloudProducts[index].some(p=>p.category===c)||d.products.some(p=>p.category===c))return msg('Reasigna los productos antes de eliminar esta categoría.');const row=cloudCategories[index].find(x=>x.nombre===c);if(row&&confirm('¿Eliminar la categoría '+c+'?'))categoryAction(()=>eliminarCategoria(businessIds[index],row.id))});$('localBackup').onclick=()=>{const stamp=new Date().toISOString(),blob=new Blob([JSON.stringify({version:'2.4.1',exportedAt:stamp,business:d},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='inventario-respaldo-'+stamp.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);commit({lastBackup:stamp})};}
 
 if(window.inventoryProfile?.rol==='administrador') refreshCategories(current);
-else { businessIds[0]=window.inventoryProfile.negocio_id; $('business').innerHTML='<option value="0">Negocio asignado</option>'; $('business').disabled=true; $('sale').style.display='none'; current=0; page='Proveedores'; render(); }
+else { businessIds[0]=window.inventoryProfile.negocio_id; $('business').innerHTML='<option value="0">Negocio asignado</option>'; $('business').disabled=true;  current=0; page='Proveedores'; render(); }
 
 function mostrarProductoDuplicado(p, index, code, scanButton) {
  const d=document.createElement('dialog');

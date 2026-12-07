@@ -1,0 +1,102 @@
+/* 2.6.2: confirmación visual y aviso de venta. */
+const posInFlight=new Set();
+const posDrafts=new Map();
+const posCustomers=new Map();
+async function salesPage(){
+ const negocio=businessIds[current], root=$('content');
+ root.innerHTML=`<div class="pos-view"><h1>Nueva venta</h1><p>Catálogo de ventas · ${esc($('businessName').textContent)}</p><div class="pos-layout"><section class="pos-catalog"><div class="pos-tools"><input id="posSearch" placeholder="Buscar nombre o código" aria-label="Buscar producto"><button id="posScan" type="button">Escanear código</button><button id="posReload" type="button">Actualizar</button></div><p id="posStatus" role="status">Cargando productos…</p><div id="posGrid" class="pos-grid"></div><button id="posMore" hidden>Ver más</button></section><section class="pos-cart"><h2>Carrito de venta</h2><section class="pos-client"><label for="posClientSearch">Cliente (opcional)</label><div class="pos-client-tools"><input id="posClientSearch" placeholder="Nombre o identificación" disabled><button type="button" id="posClientAdd" disabled>+ Agregar cliente</button></div><div id="posClientSelected"></div><div id="posClientResults"></div><p id="posClientStatus" role="status"></p></section><p id="posMessage" role="status"></p><div id="posItems"></div><p id="posUnits" aria-live="polite"></p><div class="pos-total">Total <strong id="posTotal">$0.00</strong></div><button class="green" id="posFinish" disabled>Finalizar venta</button><button id="posClear">Vaciar carrito</button><small>Las ventas confirmadas modifican las existencias en Supabase.</small></section></div></div>`;
+ const grid=$('posGrid'), status=$('posStatus'), search=$('posSearch'), more=$('posMore'), items=$('posItems'), message=$('posMessage');
+ const fresh=()=>grid.isConnected&&page==='Ventas'&&businessIds[current]===negocio;
+ const cart=posDrafts.get(negocio)||new Map();posDrafts.set(negocio,cart);
+ let rows=[], limit=24, ready=false;
+ const finish=$('posFinish'); let storageKey=null,pending=null,storageOK=false;
+ function locked(){return !!pending||posInFlight.has(negocio);}
+ function syncFinish(){if(fresh())finish.disabled=!storageOK||!customerReady||!ready||!cart.size||locked();}
+
+ const cs=$('posClientSearch'), ca=$('posClientAdd'), cr=$('posClientResults'), cm=$('posClientStatus'), selected=$('posClientSelected');
+ let customers=[], customerReady=false, customerLoad=0;
+ const canAdd=['administrador','empleado','vendedor'].includes(window.inventoryProfile?.rol);
+ ca.hidden=!canAdd;
+ function drawCustomer(){
+ if(!fresh())return;
+ syncFinish();
+ const c=customers.find(x=>String(x.id)===posCustomers.get(negocio));
+ selected.innerHTML=c?`<strong>${esc(c.nombre)}</strong> <button type="button" id="posClientRemove">Quitar cliente</button>`:'<strong>Consumidor final</strong>';
+ const remove=$('posClientRemove');if(remove)remove.onclick=()=>{if(locked())return;posCustomers.delete(negocio);cs.value='';drawCustomer();};
+ const q=searchText(cs.value.trim());
+ cr.innerHTML=customerReady&&q?customers.filter(x=>[x.nombre,x.identificacion,x.codigo].some(v=>searchText(v).includes(q))).slice(0,20).map(x=>`<button type="button" data-customer="${esc(x.id)}">${esc(x.nombre)} · ${esc(x.identificacion||x.codigo||'')}</button>`).join('')||'<small>Sin coincidencias.</small>':'';
+ }
+ async function loadCustomers(id=null){
+ const seq=++customerLoad;customerReady=false;syncFinish();cs.disabled=ca.disabled=true;cm.textContent='Cargando clientes…';
+ try{const list=await obtenerClientes(negocio);if(!fresh()||seq!==customerLoad)return;
+ customers=list.filter(x=>x.activo===true);customerReady=true;
+ if(id&&customers.some(x=>String(x.id)===String(id)))posCustomers.set(negocio,String(id));
+ if(!customers.some(x=>String(x.id)===posCustomers.get(negocio)))posCustomers.delete(negocio);
+ cs.disabled=false;ca.disabled=!canAdd;cs.value='';cm.textContent=id&&!customers.some(x=>String(x.id)===String(id))?'Cliente guardado, pero no disponible para seleccionar.':'';drawCustomer();
+ }catch(e){if(fresh()&&seq===customerLoad){cm.textContent='No se pudo cargar clientes. Usa Actualizar para reintentar.';cr.innerHTML='';selected.textContent='Selección pendiente de verificar';}}
+ }
+ cs.oninput=drawCustomer;
+ cr.onclick=e=>{const b=e.target.closest('[data-customer]');if(!b||!customerReady||locked())return;posCustomers.set(negocio,b.dataset.customer);cs.value='';drawCustomer();};
+ ca.onclick=()=>{if(fresh()&&customerReady&&canAdd&&!locked())clientForm(negocio,null,false,id=>loadCustomers(id),()=>loadCustomers());};
+ drawCustomer();loadCustomers();
+ function drawCart(){
+ if(!fresh())return;
+ items.innerHTML=[...cart.values()].map(x=>`<div class="pos-line"><span>${esc(x.nombre)}<small>${money(x.precio_venta)} / ud.</small></span><div class="pos-qty"><button type="button" data-step="-1" data-id="${esc(x.id)}" aria-label="Disminuir ${esc(x.nombre)}" ${!ready||x.qty<=1?'disabled':''}>−</button><input type="number" min="1" max="${x.stock}" step="1" value="${x.qty}" data-qty="${esc(x.id)}" aria-label="Cantidad de ${esc(x.nombre)}" ${!ready?'disabled':''}><button type="button" data-step="1" data-id="${esc(x.id)}" aria-label="Aumentar ${esc(x.nombre)}" ${!ready||x.qty>=x.stock?'disabled':''}>+</button></div><b>${money(Math.round(Number(x.precio_venta)*100)*x.qty/100)}</b><button type="button" class="pos-remove" data-remove="${esc(x.id)}" aria-label="Eliminar ${esc(x.nombre)} del carrito" title="Eliminar producto del carrito"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div>`).join('')||'<p>Sin productos seleccionados.</p>';
+ $('posTotal').textContent=money([...cart.values()].reduce((n,x)=>n+Math.round(Number(x.precio_venta)*100)*x.qty,0)/100);
+ $('posUnits').textContent=`${cart.size} producto(s) · ${[...cart.values()].reduce((n,x)=>n+x.qty,0)} unidad(es)`;
+ $('posClear').disabled=!cart.size||locked();syncFinish();
+ }
+ function setQty(id,raw){
+ if(!fresh()||!ready||locked())return;
+ const x=cart.get(id),p=rows.find(r=>String(r.id)===String(id));
+ if(!x||!p)return;
+ const qty=Number(raw);
+ if(!String(raw).trim()||!Number.isSafeInteger(qty)||qty<1||qty>p.stock){message.textContent=`Cantidad inválida. Ingresa entre 1 y ${p.stock} unidades.`;drawCart();return;}
+ cart.set(id,{...p,qty});message.textContent='';drawCart();draw();
+ }
+ function draw(){if(!fresh()||!ready)return;const q=searchText(search.value.trim());const matches=rows.filter(p=>[p.nombre,p.codigo,p.codigo_barras].some(v=>searchText(v).includes(q)));status.textContent=`${matches.length} producto(s) · mostrando ${Math.min(limit,matches.length)}`;grid.innerHTML=matches.slice(0,limit).map(p=>`<article class="pos-card"><div class="pos-photo" data-photo="${esc(p.id)}">Sin foto</div><strong>${esc(p.nombre)}</strong><small>${esc(p.codigo||p.codigo_barras||'')}</small><b>${money(p.precio_venta)}</b><small>${p.stock>0?'Disponible: '+Math.max(0,p.stock-(cart.get(p.id)?.qty||0))+' / '+p.stock:'Agotado'}</small><button class="green" data-add="${esc(p.id)}" ${p.stock<=(cart.get(p.id)?.qty||0)?'disabled':''}>Agregar</button></article>`).join('')||'<p>No hay productos que coincidan.</p>';more.hidden=matches.length<=limit;for(const el of grid.querySelectorAll('[data-photo]')){const p=rows.find(x=>x.id===el.dataset.photo);if(p.foto_url){if(!p.photoPromise)p.photoPromise=urlFotoProducto(negocio,p.foto_url);p.photoPromise.then(url=>{if(url&&el.isConnected){const img=document.createElement('img');img.src=url;img.alt=p.nombre;img.loading='lazy';img.onerror=()=>{el.textContent='Sin foto'};el.replaceChildren(img)}});}}}
+ function add(p){if(!fresh()||!ready||locked())return;const qty=(cart.get(p.id)?.qty||0)+1;if(qty>p.stock){message.textContent='Stock insuficiente.';return;}cart.set(p.id,{...p,qty});message.textContent='';drawCart();draw();}
+ function exact(code,barcodeOnly=false){const q=searchText(code.trim());if(!q)return;const found=rows.filter(p=>(barcodeOnly?[p.codigo_barras]:[p.codigo,p.codigo_barras]).some(v=>searchText(v)===q));if(found.length===1)add(found[0]);else message.textContent=found.length?'Código duplicado; selecciona manualmente.':'Código no encontrado.';}
+ search.oninput=()=>{limit=24;draw()};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();exact(search.value)}};more.onclick=()=>{limit+=24;draw()};grid.onclick=e=>{const p=rows.find(x=>x.id===e.target.closest('[data-add]')?.dataset.add);if(p)add(p)};items.onclick=e=>{if(locked())return;const remove=e.target.closest('[data-remove]');if(remove){cart.delete(remove.dataset.remove);message.textContent='';drawCart();draw();return;}const step=e.target.closest('[data-step]');if(step){const x=cart.get(step.dataset.id);if(x)setQty(step.dataset.id,x.qty+Number(step.dataset.step));}};items.onchange=e=>{if(e.target.matches('[data-qty]'))setQty(e.target.dataset.qty,e.target.value)};items.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('[data-qty]')){e.preventDefault();e.target.blur();}};$('posClear').onclick=()=>{if(!locked()&&cart.size&&confirm('¿Vaciar carrito?')){cart.clear();posCustomers.delete(negocio);cs.value='';drawCustomer();message.textContent='';drawCart();draw()}};$('posReload').onclick=()=>salesPage();$('posScan').disabled=true;$('posScan').onclick=()=>scanBarcode(code=>{if(fresh())exact(code,true)});drawCart();
+
+ async function submitPending(firstAttempt=false){
+ if(!pending||posInFlight.has(negocio))return;
+ const args=pending;posInFlight.add(negocio);syncFinish();
+ const form=$('form'),modal=$('modal');const msg=$('posConfirmMsg'),send=$('posConfirmSend'),close=$('posConfirmClose');
+ send.disabled=close.disabled=true;send.textContent='Procesando venta…';msg.textContent='Registrando venta…';
+ try{
+ const {data,error}=await supabaseClient.rpc('registrar_venta',args);if(error)throw error;
+ if(String(data)!==args.p_operacion_id)throw Error('Respuesta no confirmada');
+ localStorage.removeItem(storageKey);pending=null;cart.clear();posCustomers.delete(negocio);modal.close();posInFlight.delete(negocio);
+ if(grid.isConnected&&businessIds[current]===negocio){
+  try{await salesPage();}catch(refreshError){console.error('Venta registrada; error al actualizar catálogo',refreshError);}
+ }
+ showPosSuccess();
+ }catch(e){
+ // No descartar una operación incierta ni cambiar su identificador.
+ if(firstAttempt&&/^(P0001|42501|22[0-9A-Z]{3}|23[0-9A-Z]{3})$/.test(String(e.code||''))){try{localStorage.removeItem(storageKey);pending=null;msg.textContent=e.message+' · Venta rechazada. Cierra y corrige los datos.';send.disabled=true;return;}catch(_){} }
+ msg.textContent=(e.message||'Error de conexión')+' · Reintenta la misma operación. No crees otra venta hasta resolverla.';
+ send.textContent='Reintentar misma venta';
+ }finally{posInFlight.delete(negocio);send.disabled=!pending;close.disabled=false;syncFinish();}
+ }
+ function confirmSale(recovery=false){
+ if(!fresh()||posInFlight.has(negocio)||(!recovery&&finish.disabled))return;
+ const form=$('form'),modal=$('modal');if(modal.open)return;
+ const c=customers.find(x=>String(x.id)===posCustomers.get(negocio));
+ const args=pending||{p_operacion_id:crypto.randomUUID(),p_negocio_id:negocio,p_cliente_id:c?.id||null,p_cliente_nombre:c?null:'Consumidor final',p_items:[...cart.values()].map(x=>({producto_id:x.id,cantidad:x.qty}))};
+ form.innerHTML=`<section class="pos-confirm-summary"><h2>${recovery?'Venta pendiente de confirmación':'Confirmar venta'}</h2><p class="pos-confirm-client">Cliente: <strong>${esc(recovery?(args.p_cliente_nombre||args.p_cliente_id||'Consumidor final'):(c?.nombre||'Consumidor final'))}</strong></p>${recovery?'<p>Se reenviará exactamente la operación guardada.</p>':`<div class="pos-confirm-table"><table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio unit.</th><th>Subtotal</th></tr></thead><tbody>${[...cart.values()].map(x=>`<tr><td>${esc(x.nombre)}</td><td>${x.qty}</td><td>${money(x.precio_venta)}</td><td>${money(Math.round(Number(x.precio_venta)*100)*x.qty/100)}</td></tr>`).join('')}</tbody></table></div><div class="pos-confirm-total"><span>${[...cart.values()].reduce((n,x)=>n+x.qty,0)} unidades</span><span>Total estimado <strong>${esc($('posTotal').textContent)}</strong></span></div><small>Supabase aplica el precio vigente al registrar.</small>`}<p id="posConfirmMsg" role="alert"></p><div class="toolbar pos-confirm-actions"><button type="button" id="posConfirmClose">${recovery?'Cerrar':'Volver al carrito'}</button><button class="green" id="posConfirmSend">${recovery?'Reintentar':'Confirmar venta'}</button></div></section>`;
+ const close=()=>{if(!posInFlight.has(negocio)){modal.close();if(pending&&fresh())showRecovery();}};
+ $('posConfirmClose').onclick=close;modal.oncancel=e=>{e.preventDefault();close();};form.oninput=null;
+ form.onsubmit=e=>{e.preventDefault();if(posInFlight.has(negocio))return;const firstAttempt=!pending;if(!pending){try{localStorage.setItem(storageKey,JSON.stringify(args));pending=args;}catch(err){$('posConfirmMsg').textContent='No se pudo guardar la operación de forma segura.';return;}}submitPending(firstAttempt);};modal.showModal();
+ }
+ function showRecovery(){if(!fresh()||!pending)return;message.textContent='Hay una venta pendiente de confirmar. ';const b=document.createElement('button');b.textContent='Resolver venta pendiente';b.onclick=()=>confirmSale(true);message.append(b);syncFinish();}
+ finish.onclick=()=>confirmSale();
+ try{const {data,error}=await supabaseClient.auth.getUser();if(error||!data.user)throw Error('Sesión no disponible');if(!fresh())return;storageKey='pos-pending-v1:'+data.user.id+':'+negocio;const saved=localStorage.getItem(storageKey);if(saved)pending=JSON.parse(saved);storageOK=true;if(pending)showRecovery();}catch(e){if(fresh())message.textContent='No se puede habilitar la venta: '+e.message;}
+
+ try{if(!negocio)throw Error('Negocio no disponible');for(let offset=0;;offset+=200){const {data,error}=await supabaseClient.from('productos').select('id,negocio_id,nombre,codigo,codigo_barras,precio_venta,stock,foto_url').eq('negocio_id',negocio).order('id').range(offset,offset+199);if(error)throw error;if(!fresh())return;rows.push(...data.map(p=>({...p,id:String(p.id)})));if(data.length<200)break;}rows.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));for(const [id,x] of cart){const p=rows.find(r=>r.id===id);if(!p||p.stock<1)cart.delete(id);else cart.set(id,{...p,qty:Math.min(x.qty,p.stock)});}ready=true;$('posScan').disabled=false;drawCart();draw();if(matchMedia('(pointer:fine)').matches)search.focus();}catch(e){if(fresh())status.textContent='No se pudo cargar el catálogo: '+(e.message||'Error de conexión');}
+}
+
+function showPosSuccess(){
+ document.getElementById('posSuccessToast')?.remove();
+ const notice=document.createElement('div');notice.id='posSuccessToast';notice.className='pos-success-toast';notice.setAttribute('role','status');notice.innerHTML='<div class="pos-success-panel"><span class="pos-success-icon" aria-hidden="true">✓</span><strong>¡Venta exitosa!</strong><span>Venta registrada correctamente</span></div>';document.body.append(notice);setTimeout(()=>notice.remove(),2500);
+}
