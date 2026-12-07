@@ -9,7 +9,25 @@ function ensureProductCodes(d){
 }
 for(const d of data)ensureProductCodes(d);
 const productCode=p=>p.code||p.id;
-function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Ventas','Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}" aria-label="${p}" title="${p}">${navIcon(p)}<span class="nav-label">${p}</span></button>`).join('');refreshBusiness();$('sale').hidden=page==='Ventas';let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){let low=cloudProducts[current].filter(p=>isLowStock(p)), today=[];$('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Ventas de hoy<strong>Pendiente</strong></div><div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div><div class="card">Ventas realizadas hoy<strong>Pendiente</strong></div></div><div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Ventas'){salesPage()}else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
+function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Dashboard','Ventas','Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}" aria-label="${p}" title="${p}">${navIcon(p)}<span class="nav-label">${p}</span></button>`).join('');refreshBusiness();$('sale').hidden=page==='Ventas';let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){dashboardPage()}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Ventas'){salesPage()}else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
+function dashboardPage(){
+ const admin=window.inventoryProfile?.rol==='administrador', low=cloudProducts[current].filter(isLowStock);
+ $('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Total vendido hoy<strong id="dashTotal">Cargando…</strong></div>${admin?`<div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div>`:''}<div class="card">Ventas realizadas hoy<strong id="dashCount">Cargando…</strong></div></div><p id="dashStatus" role="status"></p><button type="button" id="dashReload">Actualizar ventas</button>${admin?`<div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`:''}`;
+ $('dashReload').onclick=refreshDashboardSales;refreshDashboardSales();
+}
+let dashRequest=0;
+async function refreshDashboardSales(){
+ const total=$('dashTotal'), count=$('dashCount'), status=$('dashStatus'), negocio=businessIds[current];
+ if(page!=='Dashboard'||!total||!negocio)return;
+ const request=++dashRequest, fresh=()=>request===dashRequest&&total.isConnected&&page==='Dashboard'&&businessIds[current]===negocio;
+ try{const {data,error}=await supabaseClient.rpc('resumen_ventas_hoy',{p_negocio_id:negocio});if(error)throw error;
+ if(!fresh())return;const row=data?.[0];if(!row||row.total_vendido==null||row.ventas_realizadas==null)throw Error('Resumen no disponible');
+ total.textContent=money(row.total_vendido);count.textContent=String(row.ventas_realizadas);status.textContent='Actualizado · hora de Ecuador continental';
+ }catch(e){if(fresh()){total.textContent=count.textContent='No disponible';status.textContent='No se pudo consultar el resumen. Usa Actualizar ventas para reintentar.';console.error(e);}}
+}
+setInterval(()=>{if(!document.hidden)refreshDashboardSales()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDashboardSales()});
+window.addEventListener('online',refreshDashboardSales);
 const searchText=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const isLowStock=p=>p.stock<=(p.minStock??cloudMinimums[current]);
 function productsPage(){
@@ -769,7 +787,7 @@ async function loadCategories(index){
  for(let i=0;i<cloudProducts[index].length;i+=20){await Promise.all(cloudProducts[index].slice(i,i+20).map(async p=>{p.photo=await urlFotoProducto(business.id,p.photoUrl)}));}
 }
 async function refreshCategories(index){
- if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Ventas','Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
+ if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Dashboard','Ventas','Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
  if(categoryBusy)return;
  categoryBusy=true;$('business').disabled=true;$('nav').style.pointerEvents='none';
  $('content').textContent='Cargando categorías y productos desde Supabase…';
