@@ -9,7 +9,7 @@ function ensureProductCodes(d){
 }
 for(const d of data)ensureProductCodes(d);
 const productCode=p=>p.code||p.id;
-function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}">${p}</button>`).join('');refreshBusiness();let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){let low=cloudProducts[current].filter(p=>isLowStock(p)), today=[];$('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Ventas de hoy<strong>Pendiente</strong></div><div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div><div class="card">Ventas realizadas hoy<strong>Pendiente</strong></div></div><div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
+function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}">${p}</button>`).join('');refreshBusiness();let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){let low=cloudProducts[current].filter(p=>isLowStock(p)), today=[];$('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Ventas de hoy<strong>Pendiente</strong></div><div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div><div class="card">Ventas realizadas hoy<strong>Pendiente</strong></div></div><div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
 const searchText=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const isLowStock=p=>p.stock<=(p.minStock??cloudMinimums[current]);
 function productsPage(){
@@ -22,6 +22,23 @@ function productsPage(){
  $('add').disabled=!businessIds[current]||!cloudCategories[current].length; $('add').onclick=()=>product();table();
 }
 function table(){let q=searchText($('search').value.trim()), category=$('productCategory').value, low=$('lowFilter').getAttribute('aria-pressed')==='true';$('clearProductFilters').hidden=!(q||category||low);$('products').innerHTML='<div class="tablewrap"><table><thead><tr><th>Imagen</th><th>Código</th><th>Código de barras</th><th>Producto</th><th>Categoría</th><th>Precio de compra (promedio)</th><th>Precio de venta</th><th>Stock</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+cloudProducts[current].filter(p=>searchText(p.name+' '+p.id+' '+productCode(p)+' '+(p.barcode??'')).includes(q)&&(!category||p.category===category)&&(!low||isLowStock(p))).map(p=>`<tr class="${isLowStock(p)?'stock-low-row':''}"><td>${p.photo?`<img class="thumb" src="${esc(p.photo)}" alt="">`:'<span class="thumb empty">Sin foto</span>'}</td><td>${esc(productCode(p))}</td><td>${esc(p.barcode||"—")}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${p.cost==null?"—":money(p.cost)}</td><td>${money(p.price)}</td><td class="${isLowStock(p)?'low':''}">${p.stock}</td><td>${p.stock===0?"Agotado":isLowStock(p)?"Stock bajo":"Disponible"}</td><td><button type="button" data-edit-product="${esc(p.id)}">Editar</button></td></tr>`).join('')+'</tbody></table></div>';$('products').querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>product(b.dataset.editProduct));if(!$('products').querySelector('tbody tr'))$('products').querySelector('tbody').innerHTML='<tr><td colspan="10">No hay productos que coincidan con los filtros.</td></tr>'}
+// Selector de proveedor: solo se guarda una selección explícita.
+function productSupplierMarkup(){return `<div class="product-supplier"><label for="productSupplierQuery">Proveedor (opcional)</label><input id="productSupplierQuery" autocomplete="off" placeholder="Buscar por nombre, código o RUC" maxlength="200"><div id="productSupplierResults" class="product-supplier-results"></div><small id="productSupplierStatus" role="status" aria-live="polite"></small></div>`;}
+function setupProductSupplier(form, negocio, originalId, locked){
+ const input=form.querySelector('#productSupplierQuery'), results=form.querySelector('#productSupplierResults'), status=form.querySelector('#productSupplierStatus');
+ let selected=originalId||null, selectedText='', revision=0, timer, initialLoading=!!originalId;
+ const live=()=>input.isConnected && form.closest('dialog')?.open;
+ const clear=()=>{results.replaceChildren();};
+ if(originalId){input.value='Cargando proveedor asociado…'; input.readOnly=true;
+  obtenerProveedorAsociado(negocio,originalId).then(row=>{if(!live())return; selectedText=row?row.nombre+(row.activo?'':' (inactivo)'):'Proveedor asociado no disponible';input.value=selectedText;status.textContent=row?(row.activo?'Proveedor asociado. Puedes conservarlo o cambiarlo.':'Este proveedor está desactivado. Puedes conservar la asociación, quitarla o seleccionar otro proveedor activo.'):'No se pudo localizar el proveedor asociado. Puedes conservar la asociación o limpiar el campo.';}).catch(()=>{if(live()){selectedText='Proveedor asociado (no se pudo consultar)';input.value=selectedText;status.textContent='Puedes conservar la asociación o buscar otra.';}}).finally(()=>{initialLoading=false;if(live())input.readOnly=false;});
+ }
+ input.addEventListener('input',()=>{if(locked())return;selected=null;selectedText='';clearTimeout(timer);clear();const rev=++revision,q=input.value.trim();status.textContent=q.length<2?(q?'Escribe al menos dos caracteres.':'Sin proveedor asignado.'):'Buscando…';if(q.length<2)return;
+ timer=setTimeout(async()=>{try{const rows=await buscarProveedoresProducto(negocio,q);if(!live()||rev!==revision||locked())return;clear();status.textContent=rows.length?'Selecciona un proveedor de la lista.':'No se encontraron proveedores.';for(const row of rows){const option=document.createElement('button');option.type='button';option.textContent=[row.nombre,row.codigo,row.ruc].filter(Boolean).join(' · ');option.onclick=()=>{if(locked()||input.disabled||rev!==revision)return;selected=row.id;selectedText=row.nombre;input.value=selectedText;++revision;clear();status.textContent='Proveedor seleccionado.';input.dispatchEvent(new Event('change',{bubbles:true}));};results.append(option);}}catch(e){if(live()&&rev===revision&&!locked())status.textContent='No se pudo buscar. Vuelve a escribir para reintentar.';}},300);
+ });
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});
+ return {value(){if(initialLoading)throw new Error('Espera a que cargue el proveedor asociado.');if(input.value.trim()&&!selected)throw new Error('Selecciona un proveedor de la lista o deja el campo vacío.');if(selected&&input.value!==selectedText)throw new Error('Selecciona un proveedor válido.');return selected;}};
+}
+
 // Paso 6.3: edición mediante RPC segura.
 let editPreviewLoading = false;
 async function previewProductEdit(id) {
@@ -46,21 +63,60 @@ async function previewProductEdit(id) {
         <p>${esc($('business').selectedOptions[0].text)} · Versión ${esc(p.version)}</p>
         <div class="product-grid">
             <label>Código interno *<input name="code" maxlength="100" value="${esc(p.code)}" ${automatico?'readonly':'required'}></label>
-            <label>Código de barras (opcional)<input name="barcode" value="${esc(p.barcode)}"></label>
+            <div><label for="editBarcode">Código de barras (opcional)</label><div class="barcode-row"><input id="editBarcode" name="barcode" value="${esc(p.barcode)}"><button type="button" id="editScan">📷 Escanear</button></div></div>
             <label>Nombre *<input name="name" required value="${esc(p.name)}"></label>
             <label>Categoría *<select name="category" required><option value="">Seleccionar</option>${cloudCategories[index].map(c=>`<option value="${esc(c.id)}" ${c.id===p.categoryId?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></label>
             <label>Precio de venta *<input name="price" type="number" min="0" step="0.01" required value="${esc(p.price)}"></label>
             <label>Stock actual<input name="stock" type="number" readonly value="${esc(p.stock)}"></label>
             <label>Stock mínimo personalizado (opcional)<input name="minStock" type="number" min="0" step="1" max="2147483647" placeholder="General: ${esc(cloudMinimums[index])}" value="${esc(p.minStock)}"></label>
             <label>Precio de compra<input name="cost" type="number" min="0" step="0.01" value="${esc(p.cost)}"></label>
+            ${productSupplierMarkup()}
         </div>
         <p>El stock actual solo se modifica mediante movimientos, ventas o devoluciones. Deja el mínimo personalizado vacío para usar el mínimo general; cero es válido.</p>
-        <p>Escáner y edición de campos adicionales pendientes de integración.</p>
+        ${productPhotoMarkup(true)}
+        <label>Descripción (opcional)<textarea name="description">${esc(p.description)}</textarea></label>
         <p id="editError" role="alert"></p>
         <div class="toolbar"><button type="button" id="editPreviewCancel">Cancelar</button><button type="submit" id="editSave" class="green">Guardar cambios</button></div>`;
     let busy = false, pending = null;
+    const supplier = setupProductSupplier(form, negocio, p.providerId, ()=>busy||!!pending);
+    const photo = setupProductPhoto(form,negocio,p.photoUrl,p.photo,()=>busy||!!pending,()=>dirty=true);
     const message = $('editError'), submit = $('editSave'), cancel = $('editPreviewCancel');
-    const lockFields = locked => form.querySelectorAll('input,select').forEach(x => x.disabled = locked);
+    const scanButton = $('editScan');
+    const checks = [
+        {input:form.querySelector('[name="code"]'), column:'codigo', label:'código interno'},
+        {input:$('editBarcode'), column:'codigo_barras', label:'código de barras'}
+    ];
+    const valid = () => modal.open && submit.isConnected && current === index && businessIds[index] === negocio;
+    async function checkDuplicate(state, show = true) {
+        const code = state.input.value.trim();
+        const revision = state.revision = (state.revision || 0) + 1;
+        if (!code || (state === checks[0] && automatico)) return false;
+        const {data,error} = await supabaseClient.rpc('consultar_productos_gestion',{p_negocio_id:negocio})
+            .eq('negocio_id',negocio).eq(state.column,code).neq('id',p.id).limit(1);
+        if(error) throw error;
+        if(!Array.isArray(data)) throw new Error('Respuesta inválida');
+        if(!valid() || revision !== state.revision || state.input.value.trim() !== code) return null;
+        const duplicate = data[0];
+        if(duplicate && show) {
+            message.textContent = 'El '+state.label+' pertenece a otro producto.';
+            if(!document.querySelector('dialog.registered-product[open]'))
+                mostrarProductoDuplicado(duplicate,index,state === checks[1] ? code : '',scanButton);
+        }
+        return !!duplicate;
+    }
+    for(const state of checks) {
+        state.input.addEventListener('input',()=>{state.revision=(state.revision||0)+1;});
+        state.input.addEventListener('blur',async e=>{
+            if(!valid()||busy||pending||e.relatedTarget===scanButton||e.relatedTarget===cancel||e.relatedTarget===submit) return;
+            try { await checkDuplicate(state); } catch(err) { if(valid()&&!busy&&!pending) message.textContent='No se pudo consultar el código. Intenta nuevamente.'; }
+        });
+    }
+    scanButton.onclick=()=>{if(!busy&&!pending)scanBarcode(async code=>{
+        if(!valid()||busy||pending)return;
+        checks[1].input.value=code;dirty=true;
+        try { await checkDuplicate(checks[1]); } catch(err) { if(valid()) message.textContent='No se pudo consultar el código. Intenta nuevamente.'; }
+    })};
+    const lockFields = locked => form.querySelectorAll('input,select,textarea,[data-photo-file],[data-photo-camera],[data-photo-reset],[data-photo-remove],#editScan').forEach(x => x.disabled = locked);
     form.oninput = () => { dirty = true; message.textContent = ''; };
     const close = () => {
         if (busy) return;
@@ -90,18 +146,28 @@ async function previewProductEdit(id) {
                 [p.providerId,p.minStock,p.description,p.photoUrl].some(v => v === undefined)) {
                 message.textContent = 'Revisa los datos o actualiza los productos antes de editar.'; return;
             }
+            busy = true; lockFields(true); submit.disabled = cancel.disabled = true;
+            try {
+                for (const state of checks) {
+                    const result = await checkDuplicate(state);
+                    if (result !== false) return;
+                }
+            } catch(err) { message.textContent='No se pudo verificar los códigos. Intenta nuevamente.'; return; }
+            finally { busy=false; lockFields(false); submit.disabled=cancel.disabled=false; }
+            if(!valid()) return;
+            let providerId,photoPath; try { providerId=supplier.value(); photoPath=photo.value(); } catch(e) { message.textContent=e.message; return; }
             pending = {
                 p_operacion_id: crypto.randomUUID(), p_negocio_id: negocio, p_producto_id: p.id,
                 p_version_esperada: p.version, p_categoria_id: str('category'),
                 p_codigo: automatico ? p.code : str('code'), p_codigo_barras: str('barcode') || null,
                 p_nombre: str('name'), p_precio_venta: price, p_precio_compra: cost,
-                p_proveedor_id: p.providerId, p_stock_minimo: minStock,
-                p_descripcion: p.description, p_foto_url: p.photoUrl
+                p_proveedor_id: providerId, p_stock_minimo: minStock,
+                p_descripcion: str('description') || null, p_foto_url: photoPath
             };
         }
         busy = true; lockFields(true); submit.disabled = cancel.disabled = true;
         message.textContent = 'Guardando cambios…';
-        try { await editarProductoGestion(pending); }
+        try { await photo.upload(); await editarProductoGestion(pending); }
         catch (err) {
             console.error(err); busy = false; submit.disabled = cancel.disabled = false;
             const definitive = /^(22|23|42|P0)/.test(String(err?.code || ''));
@@ -204,10 +270,12 @@ async function product(id) {
                     min="0" step="0.01">
             </label>
 
+            ${productSupplierMarkup()}
         </div>
 
-        <p>Fotografías y campos adicionales:
-            pendientes de integración.</p>
+        ${productPhotoMarkup()}
+        <label>Descripción (opcional)<textarea name="description"></textarea></label>
+        <label>Stock mínimo personalizado (opcional)<input name="minStock" type="number" min="0" max="2147483647" step="1"></label>
 
         <p id="error" role="alert"></p>
 
@@ -219,6 +287,8 @@ async function product(id) {
         </div>
     `;
 
+    const supplier = setupProductSupplier(form, negocio, null, ()=>busy||!!pending);
+    const photo = setupProductPhoto(form,negocio,null,null,()=>busy||!!pending,()=>dirty=true);
     form.oninput = () => dirty = true;
 
     const barcodeInput = form.querySelector('#productBarcode');
@@ -294,7 +364,7 @@ async function product(id) {
         if (!scanned) return checkManual(barcodeState);
         invalidate(internalState, false);
         invalidate(barcodeState, false);
-        const controls = [...form.querySelectorAll('input,select,button')];
+        const controls = [...form.querySelectorAll('input,select,textarea,button')];
         const states = controls.map(x => x.disabled);
         busy = true;
         controls.forEach(x => x.disabled = true);
@@ -392,8 +462,12 @@ async function product(id) {
                 p_codigo_barras: str('barcode') || null,
                 p_nombre: str('name'),
                 p_precio_venta: Number(str('price')),
-                p_stock_inicial: Number(str('stock'))
+                p_stock_inicial: Number(str('stock')),
+                p_descripcion: str('description') || null,
+                p_stock_minimo: str('minStock') === '' ? null : Number(str('minStock'))
             };
+
+            try { const providerId=supplier.value(); if(providerId) args.p_proveedor_id=providerId; args.p_foto_url=photo.value(); } catch(e) { $('error').textContent=e.message; return; }
 
             if (str('cost') !== '') {
                 args.p_precio_compra = Number(str('cost'));
@@ -407,6 +481,7 @@ async function product(id) {
                 ) ||
                 !Number.isFinite(args.p_precio_venta) ||
                 args.p_precio_venta < 0 ||
+                (args.p_stock_minimo !== null && (!Number.isInteger(args.p_stock_minimo) || args.p_stock_minimo < 0 || args.p_stock_minimo > 2147483647)) ||
                 !Number.isInteger(args.p_stock_inicial) ||
                 args.p_stock_inicial < 0 ||
                 args.p_stock_inicial > 2147483647 ||
@@ -424,12 +499,13 @@ async function product(id) {
 
         busy = true;
 
-        form.querySelectorAll('input,select,button')
+        form.querySelectorAll('input,select,textarea,button')
             .forEach(x => x.disabled = true);
 
         $('error').textContent = 'Guardando…';
 
         try {
+            await photo.upload();
             await registrarProductoGestion(pending);
         } catch (err) {
             console.error(err);
@@ -441,9 +517,10 @@ async function product(id) {
             if (definitive) {
                 pending = null;
 
-                form.querySelectorAll('input,select')
+                form.querySelectorAll('input,select,textarea')
                     .forEach(x => x.disabled = false);
                 scanButton.disabled = false;
+                form.querySelectorAll('[data-photo-file],[data-photo-camera],[data-photo-reset],[data-photo-remove]').forEach(x=>x.disabled=false);
             }
 
             $('cancel').disabled = false;
@@ -572,24 +649,48 @@ function movement(incoming){
 }
 $('sale').onclick=newSale; $('sale').disabled=true; $('sale').title='Ventas pendientes de conexión';
 
-function clientsPage(){
- const d=db();$('content').innerHTML='<h1>Clientes</h1><p>Gestiona los datos de tus clientes.</p><div class="toolbar"><input id="clientSearch" placeholder="Buscar por nombre o teléfono"><button class="green" id="clientAdd">＋ Agregar cliente</button></div><div id="clientTable"></div>';
- function draw(){const q=$('clientSearch').value.toLowerCase();$('clientTable').innerHTML=`<div class="tablewrap"><table><thead><tr><th>Código</th><th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Dirección</th><th>Acciones</th></tr></thead><tbody>${(d.clients||[]).filter(c=>[c.name,c.phone,c.id].some(v=>String(v??'').toLowerCase().includes(q))).map(c=>`<tr><td>${esc(c.id)}</td><td>${esc(c.name)}</td><td>${esc(c.phone||'—')}</td><td>${esc(c.email||'—')}</td><td>${esc(c.address||'—')}</td><td><button data-client-details="${esc(c.id)}">Ver detalles</button> <button data-client-edit="${esc(c.id)}">Editar</button> <button data-client-delete="${esc(c.id)}">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="6">No hay clientes registrados.</td></tr>'}</tbody></table></div>`}
- $('clientSearch').oninput=draw;$('clientAdd').onclick=()=>clientForm();
- $('clientTable').onclick=e=>{const id=e.target.dataset.clientEdit,del=e.target.dataset.clientDelete;if(e.target.dataset.clientDetails)clientDetails(e.target.dataset.clientDetails);if(id)clientForm(id);if(del&&confirm('¿Eliminar este cliente? Las ventas registradas se conservarán.')){const old=d.clients;d.clients=old.filter(c=>c.id!==del);try{save()}catch{d.clients=old;alert('No se pudo guardar.')}draw()}};
- draw();
+async function clientsPage(){
+ const index=current, negocio=businessIds[index], role=window.inventoryProfile?.rol || 'administrador';
+ const admin=role==='administrador', canAdd=['administrador','empleado','vendedor'].includes(role);
+ $('content').innerHTML=`<h1>Clientes</h1><p>Datos en Supabase · ${esc($('business').selectedOptions[0].text)}</p><div class="toolbar"><input id="clientSearch" placeholder="Buscar por nombre, código o Identificación"><select id="clientFilter"><option value="">Todos los estados</option><option value="true">Activos</option><option value="false">Inactivos</option></select><button id="clientReload">Actualizar</button>${canAdd?'<button class="green" id="clientAdd" disabled>＋ Agregar cliente</button>':''}</div><p id="clientStatus" role="status" aria-live="polite">Cargando…</p><div id="clientTable"></div>`;
+ const table=$('clientTable'), status=$('clientStatus'), add=$('clientAdd');
+ let rows=[], ready=false;
+ const fresh=()=>table.isConnected&&current===index&&page==='Clientes'&&businessIds[index]===negocio;
+ function draw(){if(!fresh()||!ready)return;const q=searchText($('clientSearch').value),filter=$('clientFilter').value;
+ table.innerHTML=`<div class="tablewrap"><table><thead><tr>${['Código','Nombre','Identificación','Teléfono','Correo','Dirección','Estado','Acciones'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.filter(c=>(!filter||String(c.activo)===filter)&&[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo].some(v=>searchText(v).includes(q))).map(c=>`<tr>${[c.codigo,c.nombre,c.identificacion,c.telefono,c.correo,c.direccion].map(v=>`<td>${esc(v||'—')}</td>`).join('')}<td>${c.activo?'Activo':'Inactivo'}</td><td><button data-client-details="${esc(c.id)}">Ver detalles</button> ${admin?`<button data-client-edit="${esc(c.id)}">Editar</button> <button data-client-state="${esc(c.id)}">${c.activo?'Desactivar':'Reactivar'}</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8">No hay clientes que coincidan.</td></tr>'}</tbody></table></div>`;}
+ $('clientSearch').oninput=draw;$('clientFilter').onchange=draw;$('clientReload').onclick=()=>clientsPage();
+ if(add)add.onclick=()=>{if(fresh()&&ready)clientForm(negocio,null);};
+ table.onclick=e=>{if(!ready||!fresh())return;const c=rows.find(x=>x.id===(e.target.dataset.clientDetails||e.target.dataset.clientEdit||e.target.dataset.clientState));if(!c)return;if(e.target.dataset.clientDetails){clientDetails(c);return;}if(!admin)return;if(e.target.dataset.clientEdit)clientForm(negocio,c);else clientForm(negocio,c,true);};
+ try{rows=await obtenerClientes(negocio);if(!fresh())return;ready=true;status.textContent=`${rows.length} cliente(es) en Supabase.`;if(add)add.disabled=false;draw();}catch(e){if(fresh())status.textContent='No se pudo cargar: '+(e.message||'Error de conexión');}
 }
-function clientDetails(id){
- const d=db(),c=(d.clients||[]).find(x=>x.id===id),form=$('form'),modal=$('modal');if(!c)return;
- const sales=d.sales.filter(s=>s.clientId===id).sort((a,b)=>new Date(b.date)-new Date(a.date));
- form.innerHTML=`<h2>${esc(c.name)}</h2><p>Código: ${esc(c.id)}</p><div class="product-grid"><div>Teléfono: ${esc(c.phone||'—')}</div><div>Correo: ${esc(c.email||'—')}</div><div class="wide">Dirección: ${esc(c.address||'—')}</div><div class="wide">Observaciones: ${esc(c.notes||'—')}</div></div><h3>Resumen de compras</h3><div class="client-summary"><div>Compras realizadas<strong>${sales.length}</strong></div><div>Valor acumulado<strong>${money(sales.reduce((a,s)=>a+Number(s.total),0))}</strong></div><div>Última compra<strong>${sales.length?esc(new Date(sales[0].date).toLocaleDateString('es-EC')):'—'}</strong></div></div><h3>Historial de compras</h3>${sales.length?sales.map(s=>`<details class="client-purchase"><summary>${esc(new Date(s.date).toLocaleString('es-EC'))} · ${money(s.total)}</summary><div class="tablewrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th></tr></thead><tbody>${(s.items||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.quantity)}</td><td>${money(x.price)}</td><td>${money(Math.round(x.price*100)*x.quantity/100)}</td></tr>`).join('')}</tbody></table></div></details>`).join(''):'<p>Este cliente aún no tiene compras asociadas.</p>'}<div class="toolbar"><button type="button" id="clientDetailsClose">Cerrar</button></div>`;
- form.oninput=null;form.onsubmit=e=>e.preventDefault();$('clientDetailsClose').onclick=()=>modal.close();modal.oncancel=e=>{e.preventDefault();modal.close()};modal.showModal();
+function clientForm(negocio,c,stateOnly=false){
+ const form=$('form'),modal=$('modal'),role=window.inventoryProfile?.rol||'administrador';
+ if(modal.open||!negocio||businessIds[current]!==negocio||(c?role!=='administrador':!['administrador','empleado','vendedor'].includes(role)))return;
+ const fields=[['codigo','Código *'],['nombre','Nombre o razón social *'],['identificacion','Cédula o RUC'],['telefono','Teléfono'],['correo','Correo'],['direccion','Dirección'],['observaciones','Observaciones']];
+ const action=stateOnly?(c.activo?'Desactivar':'Reactivar'):c?'Editar':'Agregar';
+ form.innerHTML=`<h2>${action} cliente</h2>${stateOnly?`<p>¿Confirmas ${action.toLowerCase()} a ${esc(c.nombre)}?</p>`:`<div class="product-grid">${fields.map(([k,label])=>`<label>${label}${k==='observaciones'?`<textarea name="${k}">${esc(c?.[k])}</textarea>`:`<input name="${k}" ${['codigo','nombre'].includes(k)?'required':''} ${k==='correo'?'type="email"':k==='telefono'?'type="tel"':''} value="${esc(c?.[k])}">`}</label>`).join('')}</div>`}<p id="clientError" role="alert"></p><div class="toolbar"><button type="button" id="clientCancel">Cancelar</button><button class="green" id="clientSubmit">${stateOnly?'Confirmar':'Guardar cliente'}</button></div>`;
+ let pending=null,busy=false,dirty=false;
+ const msg=$('clientError'),submit=$('clientSubmit'),cancel=$('clientCancel');
+ const lock=flag=>form.querySelectorAll('input,textarea').forEach(x=>x.disabled=flag);
+ form.oninput=()=>{dirty=true;msg.textContent='';};
+ const close=()=>{if(busy)return;if(pending&&!confirm('Resultado incierto. ¿Cerrar y consultar el estado en Supabase?'))return;if(!pending&&dirty&&!confirm('¿Descartar cambios?'))return;modal.close();if(pending)clientsPage();};
+ cancel.onclick=close;modal.oncancel=e=>{e.preventDefault();close();};
+ form.onsubmit=async e=>{e.preventDefault();if(busy||businessIds[current]!==negocio)return;
+ if(!pending){const args={p_operacion_id:crypto.randomUUID(),p_negocio_id:negocio};if(c){if(!/^[1-9][0-9]*$/.test(String(c.version))||(typeof c.version==='number'&&!Number.isSafeInteger(c.version))){msg.textContent='Versión inválida. Actualiza la lista.';return;}args.p_cliente_id=c.id;args.p_version_esperada=c.version;}
+ if(stateOnly)args.p_activo=!c.activo;else{const f=new FormData(form);for(const [k] of fields)args['p_'+k]=String(f.get(k)||'').trim()||null;if(!args.p_codigo||!args.p_nombre){msg.textContent='Código y nombre obligatorios.';return;}}
+ pending=args;}
+ busy=true;lock(true);submit.disabled=cancel.disabled=true;msg.textContent='Guardando en Supabase…';
+ try{await ejecutarClienteRPC(stateOnly?'cambiar_estado_cliente':c?'editar_cliente':'registrar_cliente',pending);modal.close();await clientsPage();}
+ catch(err){const definitive=/^(22|23|42|P0)/.test(String(err?.code||''));msg.textContent=(err.message||'Error de conexión')+(definitive?' · Revisa los datos o actualiza la lista.':' · Resultado incierto. Reintenta con la misma operación.');if(definitive){pending=null;lock(false);}submit.textContent=definitive?(stateOnly?'Confirmar':'Guardar cliente'):'Reintentar';}
+ finally{busy=false;submit.disabled=cancel.disabled=false;}
+ };modal.showModal();
 }
-function clientForm(id){
- const d=db(),c=(d.clients||[]).find(x=>x.id===id),form=$('form'),modal=$('modal');let dirty=false;
- form.innerHTML=`<h2>${c?'Editar':'Agregar'} cliente</h2><div class="product-grid"><label class="wide">Nombre o razón social *<input name="name" required value="${esc(c?.name)}"></label><label>Teléfono<input name="phone" type="tel" value="${esc(c?.phone)}"></label><label>Correo<input name="email" type="email" value="${esc(c?.email)}"></label><label class="wide">Dirección<input name="address" value="${esc(c?.address)}"></label><label class="wide">Observaciones<textarea name="notes">${esc(c?.notes)}</textarea></label></div><p id="clientError" role="alert"></p><div class="toolbar"><button type="button" id="clientCancel">Cancelar</button><button class="green">Guardar cliente</button></div>`;
- form.oninput=()=>dirty=true;const cancel=()=>{if(!dirty||confirm('¿Descartar cambios?'))modal.close()};$('clientCancel').onclick=cancel;modal.oncancel=e=>{e.preventDefault();cancel()};
- form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),v=k=>String(f.get(k)||'').trim();if(!v('name')){$('clientError').textContent='Ingresa el nombre.';return}const item={id:c?.id??'C-'+crypto.randomUUID().slice(0,8),createdAt:c?.createdAt??new Date().toISOString(),name:v('name'),phone:v('phone'),email:v('email'),address:v('address'),notes:v('notes')},old=d.clients;d.clients=c?(old||[]).map(x=>x.id===id?item:x):[...(old||[]),item];try{save()}catch{d.clients=old;$('clientError').textContent='No se pudo guardar.';return}modal.close();render()};modal.showModal();
+
+function clientDetails(c){
+ const form=$('form'),modal=$('modal');if(modal.open)return;
+ const fields=[['codigo','Código'],['identificacion','Cédula o RUC'],['telefono','Teléfono'],['correo','Correo'],['direccion','Dirección'],['observaciones','Observaciones']];
+ form.innerHTML=`<h2>${esc(c.nombre)}</h2><p>${c.activo?'Activo':'Inactivo'}</p><div class="product-grid">${fields.map(([k,label])=>`<div>${label}: ${esc(c[k]||'—')}</div>`).join('')}</div><h3>Historial de compras</h3><p>Pendiente de conexión del módulo de ventas.</p><div class="toolbar"><button type="button" id="clientDetailsClose">Cerrar</button></div>`;
+ form.oninput=null;form.onsubmit=e=>e.preventDefault();$('clientDetailsClose').onclick=()=>modal.close();modal.oncancel=e=>{e.preventDefault();modal.close();};modal.showModal();
 }
 
 // Proveedores: sin lectura ni escritura de localStorage.
@@ -664,10 +765,11 @@ async function loadCategories(index){
  cloudCategories[index]=await obtenerCategorias(business.id);
  const rows=await obtenerProductosGestion(business.id);
  const names=new Map(cloudCategories[index].map(c=>[c.id,c.nombre]));
- cloudProducts[index]=rows.map(p=>({id:p.id,code:p.codigo,barcode:p.codigo_barras,name:p.nombre,category:names.get(p.categoria_id)||'Sin categoría',cost:p.precio_compra==null?null:Number(p.precio_compra),price:Number(p.precio_venta),stock:Number(p.stock),minStock:p.stock_minimo,version:p.version,categoryId:p.categoria_id,providerId:p.proveedor_id,description:p.descripcion,photoUrl:p.foto_url,photo:/^https:\/\//i.test(p.foto_url||'')?p.foto_url:null}));
+ cloudProducts[index]=rows.map(p=>({id:p.id,code:p.codigo,barcode:p.codigo_barras,name:p.nombre,category:names.get(p.categoria_id)||'Sin categoría',cost:p.precio_compra==null?null:Number(p.precio_compra),price:Number(p.precio_venta),stock:Number(p.stock),minStock:p.stock_minimo,version:p.version,categoryId:p.categoria_id,providerId:p.proveedor_id,description:p.descripcion,photoUrl:p.foto_url,photo:null}));
+ for(let i=0;i<cloudProducts[index].length;i+=20){await Promise.all(cloudProducts[index].slice(i,i+20).map(async p=>{p.photo=await urlFotoProducto(business.id,p.photoUrl)}));}
 }
 async function refreshCategories(index){
- if(window.inventoryProfile?.rol!=='administrador'){current=index;page='Proveedores';render();return;}
+ if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
  if(categoryBusy)return;
  categoryBusy=true;$('business').disabled=true;$('nav').style.pointerEvents='none';
  $('content').textContent='Cargando categorías y productos desde Supabase…';
@@ -816,6 +918,7 @@ function mostrarProductoDuplicado(p, index, code, scanButton) {
  @media(max-width:650px){dialog.registered-product{width:100%;max-width:100%;max-height:92dvh;margin:auto 0 0;border-radius:22px 22px 0 0}.registered-product header{padding:22px 16px 12px;gap:10px}.registered-product header:before{content:'';position:absolute;top:7px;left:45%;width:10%;height:4px;border-radius:5px;background:#94a3b8}.rp-body{grid-template-columns:92px minmax(0,1fr);gap:8px 14px;padding:12px 16px}.rp-photo{grid-column:1;grid-row:1/3;min-height:100px;max-height:120px}.rp-name{grid-column:2;grid-row:1}.rp-name h3{font-size:18px}.rp-codes{grid-column:2;grid-row:2;grid-template-columns:1fr}.rp-codes .rp-field{padding:3px 0;border:0}.rp-metrics{grid-column:1/-1;grid-row:3;flex-direction:row}.rp-metrics>div{flex:1}.rp-details{grid-column:1/-1;grid-row:4;grid-template-columns:1fr}.rp-details .rp-field div{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:8px}.registered-product footer{flex-direction:column;padding:12px 16px max(18px,env(safe-area-inset-bottom));gap:8px}}
  `;document.head.append(s);}
  document.body.append(d);
+ if(!photo&&p.foto_url)urlFotoProducto(businessIds[index],p.foto_url).then(url=>{if(url&&d.isConnected){const img=document.createElement('img');img.src=url;img.alt=p.nombre||'';d.querySelector('.rp-photo').replaceChildren(img)}});
  let again=false;
  d.querySelector('.rp-cancel').onclick=d.querySelector('.rp-x').onclick=()=>d.close();
  d.querySelector('.rp-scan').onclick=()=>{again=true;d.close()};

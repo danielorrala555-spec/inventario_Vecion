@@ -184,3 +184,48 @@ async function ejecutarProveedorRPC(nombre,args) {
     if(nombre==='registrar_proveedor' ? typeof data!=='string' || !/^[0-9a-f-]{36}$/i.test(data) : !/^[1-9][0-9]*$/.test(String(data)) || (typeof data==='number'&&!Number.isSafeInteger(data))) throw new Error('Resultado no confirmado');
     return data;
 }
+
+// Búsqueda acotada; consultas separadas evitan interpolar texto en filtros OR.
+async function buscarProveedoresProducto(negocioId, texto) {
+ const q=String(texto).trim(); if(!negocioId||q.length<2)return [];
+ const pattern='%'+q.replace(/[\\%_]/g,c=>'\\'+c)+'%';
+ const responses=await Promise.all(['nombre','codigo','ruc'].map(col=>supabaseClient.from('proveedores').select('id,nombre,codigo,ruc').eq('negocio_id',negocioId).eq('activo',true).ilike(col,pattern).order('nombre').order('id').limit(10)));
+ const unique=new Map(); for(const {data,error} of responses){if(error)throw error;if(!Array.isArray(data))throw new Error('Respuesta inválida');for(const row of data)unique.set(row.id,row);}
+ return [...unique.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')||a.id.localeCompare(b.id)).slice(0,10);
+}
+async function obtenerProveedorAsociado(negocioId,id){
+ const {data,error}=await supabaseClient.from('proveedores').select('id,nombre,activo').eq('negocio_id',negocioId).eq('id',id).maybeSingle();if(error)throw error;return data;
+}
+
+const PRODUCT_PHOTO_BUCKET = 'productos-imagenes';
+async function subirFotoProducto(path, blob) {
+ const {error}=await supabaseClient.storage.from(PRODUCT_PHOTO_BUCKET).upload(path,blob,{contentType:'image/jpeg',upsert:false});
+ if(error) throw error;
+}
+async function urlFotoProducto(negocio,path){
+ if(!path)return null;
+ if(/^https:\/\//i.test(path))return path;
+ if(!path.startsWith(negocio+'/')||!/^[-\da-f]+\/[-\da-f]+\.jpg$/i.test(path))return null;
+ try{const {data,error}=await supabaseClient.storage.from(PRODUCT_PHOTO_BUCKET).createSignedUrl(path,3600);return error?null:data.signedUrl;}catch{return null;}
+}
+
+// Clientes: lectura RLS y escritura RPC.
+async function obtenerClientes(negocioId) {
+    if (!negocioId) throw new Error('Negocio no disponible');
+    const rows = [], size = 200;
+    for (let offset = 0; ; offset += size) {
+        const {data,error} = await supabaseClient.from('clientes').select('id,negocio_id,codigo,nombre,identificacion,telefono,correo,direccion,observaciones,activo,version,creado_en')
+            .eq('negocio_id',negocioId).order('nombre').order('id').range(offset,offset+size-1);
+        if(error) throw error;
+        if(!Array.isArray(data)) throw new Error('Respuesta inválida');
+        rows.push(...data);
+        if(data.length<size) return rows;
+    }
+}
+async function ejecutarClienteRPC(nombre,args) {
+    const {data,error}=await supabaseClient.rpc(nombre,args);
+    if(error) throw error;
+    if(nombre==='registrar_cliente' ? typeof data!=='string' || !/^[0-9a-f-]{36}$/i.test(data) : !/^[1-9][0-9]*$/.test(String(data)) || (typeof data==='number'&&!Number.isSafeInteger(data))) throw new Error('Resultado no confirmado');
+    return data;
+}
+
