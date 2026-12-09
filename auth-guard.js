@@ -9,14 +9,14 @@
       document.getElementById('authStatus').textContent = 'Acceso no disponible. Se requiere un usuario activo y autorizado.';
       return;
     }
-    window.inventoryProfile = Object.freeze(profile);
+    window.inventoryProfile = Object.freeze({...profile, userId: data.user.id});
     document.getElementById('logout').onclick = async () => {
       document.body.style.visibility = 'hidden';
       const {error} = await supabaseClient.auth.signOut();
       if (error) { document.body.style.visibility = ''; alert('No se pudo cerrar sesión.'); return; }
       fail();
     };
-    for (const src of ['reports.js','scanner.js','photo.js','sales.js','app.js']) {
+    for (const src of ['reports.js','scanner.js','photo.js','sales.js','billing.js','movements-demo.js','app.js']) {
       await new Promise((resolve,reject) => {
         const script = document.createElement('script');
         script.src = src; script.onload = resolve; script.onerror = reject;

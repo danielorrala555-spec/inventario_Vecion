@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), money=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD'}), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let data;try{data=JSON.parse(localStorage.getItem('inventario-demo-v1'))}catch{};if(!Array.isArray(data)||data.length!==2)data=[{products:[],sales:[]},{products:[],sales:[]}];let current=0,page='Dashboard';const db=()=>data[current];const save=()=>localStorage.setItem('inventario-demo-v1',JSON.stringify(data));const pages=['Dashboard','Productos','Ventas','Movimientos','Clientes','Proveedores','Calendario','Reportes','Configuración'];
+let data;try{data=JSON.parse(localStorage.getItem('inventario-demo-v1'))}catch{};if(!Array.isArray(data)||data.length!==2)data=[{products:[],sales:[]},{products:[],sales:[]}];let current=0,page='Dashboard';const db=()=>data[current];const save=()=>localStorage.setItem('inventario-demo-v1',JSON.stringify(data));const pages=['Dashboard','Productos','Ventas','Movimientos','Clientes','Proveedores','Calendario','Facturación','Reportes','Configuración'];
 // Códigos visibles independientes de los identificadores históricos.
 function ensureProductCodes(d){
  const used=new Set(); let max=Number(d.productCodeCounter)||0;
@@ -9,7 +9,11 @@ function ensureProductCodes(d){
 }
 for(const d of data)ensureProductCodes(d);
 const productCode=p=>p.code||p.id;
-function render(){ $('nav').innerHTML=(window.inventoryProfile?.rol==='administrador'?pages:['Dashboard','Ventas','Clientes','Proveedores']).map(p=>`<button class="${p===page?'active':''}" data-page="${p}" aria-label="${p}" title="${p}">${navIcon(p)}<span class="nav-label">${p}</span></button>`).join('');refreshBusiness();$('sale').hidden=page==='Ventas';let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){dashboardPage()}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){productsPage()}else if(page==='Movimientos'){ $('content').textContent='Movimientos temporalmente deshabilitados hasta conectar Supabase.'; }else if(page==='Ventas'){salesPage()}else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
+let employeeProductAllowed=false, employeeAccessBusy=false;
+function allowedPages(){return window.inventoryProfile?.rol==='administrador'?pages:['Dashboard',...(window.inventoryProfile?.rol==='empleado'?['Productos','Movimientos']:[]),'Ventas','Clientes','Proveedores'];}
+function navigationKey(){return 'inventario-nav-v1:'+window.inventoryProfile.userId+':'+window.inventoryProfile.rol+':'+(window.inventoryProfile.negocio_id||'admin');}
+function restoreNavigation(){try{const saved=JSON.parse(sessionStorage.getItem(navigationKey()));if(allowedPages().includes(saved?.page))page=saved.page;if(window.inventoryProfile.rol==='administrador'&&[0,1].includes(saved?.business))current=saved.business;}catch{}}
+function render(){if(!allowedPages().includes(page))page='Dashboard';try{sessionStorage.setItem(navigationKey(),JSON.stringify({page,business:current}));}catch{}; $('nav').innerHTML=allowedPages().map(p=>`<button class="${p===page?'active':''}" data-page="${p}" aria-label="${p}" title="${p}">${navIcon(p)}<span class="nav-label">${p}</span></button>`).join('');refreshBusiness();$('sale').hidden=page==='Ventas';let d=db();$('content').classList.toggle('dashboard-view',page==='Dashboard');if(page==='Dashboard'){dashboardPage()}else if(page==='Calendario'){calendarPage()}else if(page==='Productos'){if(window.inventoryProfile.rol==='empleado')employeeProductPage();else productsPage()}else if(page==='Movimientos'){ movementCloudPage(); }else if(page==='Ventas'){salesPage()}else if(page==='Clientes'){clientsPage()}else if(page==='Proveedores'){suppliersPage()}else if(page==='Facturación'){billingPage()}else if(page==='Reportes'){ $('content').textContent='Reportes temporalmente deshabilitados hasta conectar ventas y movimientos.'; }else{settingsPage()}}
 function dashboardPage(){
  const admin=window.inventoryProfile?.rol==='administrador', low=cloudProducts[current].filter(isLowStock);
  $('content').innerHTML=`<h1>Dashboard</h1><p>Resumen de tu negocio</p><div class="cards"><div class="card">Total vendido hoy<strong id="dashTotal">Cargando…</strong></div>${admin?`<div class="card">Productos registrados<strong>${cloudProducts[current].length}</strong></div><div class="card">Stock bajo<strong>${low.length}</strong></div>`:''}<div class="card">Ventas realizadas hoy<strong id="dashCount">Cargando…</strong></div></div><p id="dashStatus" role="status"></p><button type="button" id="dashReload">Actualizar ventas</button>${admin?`<div class="panels"><div class="panel"><h3>Alertas de stock</h3>${low.map(p=>`<p class="stock-alert-item">${esc(p.name)} — ${p.stock} unidades</p>`).join('')||'<p>Sin alertas.</p>'}</div><div class="panel"><h3>Próximos eventos</h3>${calendarUpcoming()}</div></div>`:''}`;
@@ -568,7 +572,7 @@ async function product(id) {
 
     modal.showModal();
 }
-$('nav').onclick=e=>{const target=e.target.closest('button[data-page]');if(!categoryBusy&&target){page=target.dataset.page;if(page==='Ventas')render();else refreshCategories(current)}};$('business').onchange=e=>{refreshCategories(Number(e.target.value))};$('content').onclick=e=>{if(e.target.dataset.edit)product(e.target.dataset.edit)};
+$('nav').onclick=e=>{const target=e.target.closest('button[data-page]');if(!categoryBusy&&target){page=target.dataset.page;if(['Ventas','Facturación'].includes(page))render();else refreshCategories(current)}};$('business').onchange=e=>{refreshCategories(Number(e.target.value))};$('content').onclick=e=>{if(e.target.dataset.edit)product(e.target.dataset.edit)};
 function newSale(){
  if(true){alert('Ventas pendientes de conexión.');return;}
  const d=db(), cart=new Map(), form=$('form'), modal=$('modal');
@@ -787,7 +791,7 @@ async function loadCategories(index){
  for(let i=0;i<cloudProducts[index].length;i+=20){await Promise.all(cloudProducts[index].slice(i,i+20).map(async p=>{p.photo=await urlFotoProducto(business.id,p.photoUrl)}));}
 }
 async function refreshCategories(index){
- if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!['Dashboard','Ventas','Clientes','Proveedores'].includes(page))page='Proveedores';render();return;}
+ if(window.inventoryProfile?.rol!=='administrador'){current=index;if(!allowedPages().includes(page))page='Dashboard';render();return;}
  if(categoryBusy)return;
  categoryBusy=true;$('business').disabled=true;$('nav').style.pointerEvents='none';
  $('content').textContent='Cargando categorías y productos desde Supabase…';
@@ -796,7 +800,8 @@ async function refreshCategories(index){
  finally{categoryBusy=false;$('business').disabled=false;$('nav').style.pointerEvents='';}
 }
 function refreshBusiness(){const sel=$('business');if(window.inventoryProfile?.rol!=='administrador'){$('businessName').textContent='Negocio asignado';$('businessLogo').hidden=true;return;}Array.from(sel.options).forEach((o,i)=>o.textContent=data[i].settings?.name||['Negocio principal','Segundo negocio'][i]);$('businessName').textContent=sel.selectedOptions[0].text;const logo=$('businessLogo');if(logo){logo.hidden=!db().settings?.logo;if(!logo.hidden)logo.src=db().settings.logo;else logo.removeAttribute('src')}}
-function settingsPage(){const d=db(),cfg=d.settings||{},cats=categoryList();let logo=cfg.logo||'';$('content').innerHTML=`<h1>Configuración</h1><p>Personaliza este inventario. Las categorías, los productos y el stock mínimo general utilizan Supabase; los datos comerciales se guardan en este navegador.</p><div class="settings-grid"><section class="panel"><h3>Datos del negocio</h3><form id="businessSettings"><label>Nombre comercial<input name="name" maxlength="100" value="${esc(cfg.name||$('business').selectedOptions[0].text)}" required></label><label>RUC<input name="ruc" maxlength="30" value="${esc(cfg.ruc)}"></label><label>Dirección<input name="address" maxlength="200" value="${esc(cfg.address)}"></label><label>Teléfono<input name="phone" type="tel" maxlength="40" value="${esc(cfg.phone)}"></label><label>Logotipo<input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp"></label><img id="logoPreview" class="settings-logo" alt="Logotipo" ${logo?'':'hidden'}><button type="button" id="removeLogo">Quitar logo</button><button class="green" id="saveBusiness">Guardar datos</button></form></section><section class="panel"><h3>Alertas de stock</h3><form id="stockSettings"><label>Stock mínimo general<input name="minStock" type="number" min="0" step="1" required value="${cloudMinimums[current]}"></label><p>Se aplica cuando el producto no tiene un mínimo propio. El mínimo individual tiene prioridad.</p><button class="green">Guardar alerta</button></form></section><section class="panel"><h3>Categorías</h3><form id="categorySettings"><label>Nueva categoría<input name="category" required maxlength="80"></label><button class="green">Agregar categoría</button></form><div class="settings-categories">${cats.map(c=>`<div><span>${esc(c)} (${cloudProducts[current].filter(p=>p.category===c).length})</span><button data-cat-rename="${esc(c)}">Editar</button><button data-cat-remove="${esc(c)}">Eliminar</button></div>`).join('')||'<p>Sin categorías.</p>'}</div></section><section class="panel"><h3>Usuarios y permisos</h3><p>Disponible al conectar Supabase. El administrador tendrá acceso a ambos negocios y a Configuración. Cada empleado tendrá acceso únicamente a su negocio asignado, sin acceso a Configuración. El otro negocio aparecerá bloqueado en el selector.</p><p>Inicio de sesión activo; esta etapa admite únicamente administradores.</p></section><section class="panel"><h3>Copias de seguridad</h3><p>Los respaldos de la base de datos se habilitarán con Supabase.</p><p>Por ahora puedes descargar una copia local de este negocio en JSON. Contiene datos privados; guárdala de forma segura.</p><button id="localBackup">Descargar copia local</button><p>Última descarga solicitada: ${cfg.lastBackup?esc(new Date(cfg.lastBackup).toLocaleString('es-EC')):'Sin registro'}</p></section></div><p id="settingsMessage" role="status" aria-live="polite"></p>`;
+function settingsPage(){const d=db(),cfg=d.settings||{},cats=categoryList();let logo=cfg.logo||'';$('content').innerHTML=`<h1>Configuración</h1><p>Personaliza este inventario. Las categorías, los productos y el stock mínimo general utilizan Supabase; los datos comerciales se guardan en este navegador.</p><div class="settings-grid"><section class="panel"><h3>Datos del negocio</h3><form id="businessSettings"><label>Nombre comercial<input name="name" maxlength="100" value="${esc(cfg.name||$('business').selectedOptions[0].text)}" required></label><label>RUC<input name="ruc" maxlength="30" value="${esc(cfg.ruc)}"></label><label>Dirección<input name="address" maxlength="200" value="${esc(cfg.address)}"></label><label>Teléfono<input name="phone" type="tel" maxlength="40" value="${esc(cfg.phone)}"></label><label>Logotipo<input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp"></label><img id="logoPreview" class="settings-logo" alt="Logotipo" ${logo?'':'hidden'}><button type="button" id="removeLogo">Quitar logo</button><button class="green" id="saveBusiness">Guardar datos</button></form></section><section class="panel"><h3>Alertas de stock</h3><form id="stockSettings"><label>Stock mínimo general<input name="minStock" type="number" min="0" step="1" required value="${cloudMinimums[current]}"></label><p>Se aplica cuando el producto no tiene un mínimo propio. El mínimo individual tiene prioridad.</p><button class="green">Guardar alerta</button></form></section><section class="panel"><h3>Categorías</h3><form id="categorySettings"><label>Nueva categoría<input name="category" required maxlength="80"></label><button class="green">Agregar categoría</button></form><div class="settings-categories">${cats.map(c=>`<div><span>${esc(c)} (${cloudProducts[current].filter(p=>p.category===c).length})</span><button data-cat-rename="${esc(c)}">Editar</button><button data-cat-remove="${esc(c)}">Eliminar</button></div>`).join('')||'<p>Sin categorías.</p>'}</div></section><section class="panel"><h3>Usuarios y permisos</h3><p>Permisos del empleado para el negocio seleccionado.</p><div id="employeePermissions"><label class="permission-row"><span>Registrar productos</span><input type="checkbox" role="switch" data-permission="registrar_productos" disabled></label><label class="permission-row"><span>Registrar devoluciones</span><input type="checkbox" role="switch" data-permission="registrar_devoluciones" disabled></label><p id="permissionStatus" role="status" aria-live="polite">Consultando permisos…</p><button type="button" id="permissionReload">Actualizar permisos</button></div></section><section class="panel"><h3>Copias de seguridad</h3><p>Los respaldos de la base de datos se habilitarán con Supabase.</p><p>Por ahora puedes descargar una copia local de este negocio en JSON. Contiene datos privados; guárdala de forma segura.</p><button id="localBackup">Descargar copia local</button><p>Última descarga solicitada: ${cfg.lastBackup?esc(new Date(cfg.lastBackup).toLocaleString('es-EC')):'Sin registro'}</p></section></div><p id="settingsMessage" role="status" aria-live="polite"></p>`;
+setupEmployeePermissions();
 const msg=t=>$('settingsMessage').textContent=t;
 function commit(next,products=d.products){const old=d.settings,oldProducts=d.products;d.settings={...cfg,...next};d.products=products;try{save()}catch{d.settings=old;d.products=oldProducts;msg('No se pudo guardar. Revisa el almacenamiento local.');return false}render();$('settingsMessage').textContent='Cambios guardados.';return true}
 const preview=()=>{$('logoPreview').hidden=!logo;if(logo)$('logoPreview').src=logo;else $('logoPreview').removeAttribute('src')};preview();$('removeLogo').onclick=()=>{logo='';$('logoFile').value='';preview()};$('logoFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const btn=$('saveBusiness');btn.disabled=true;try{const b=await createImageBitmap(f),c=document.createElement('canvas'),scale=Math.min(1,400/Math.max(b.width,b.height));c.width=Math.max(1,Math.round(b.width*scale));c.height=Math.max(1,Math.round(b.height*scale));c.getContext('2d').drawImage(b,0,0,c.width,c.height);b.close();if(db()!==d||$('saveBusiness')!==btn)return;logo=c.toDataURL('image/webp',.8);preview()}catch{if($('saveBusiness')===btn)msg('No se pudo leer el logotipo.')}finally{btn.disabled=false}};
@@ -894,8 +899,9 @@ $('categorySettings').onsubmit=e=>{e.preventDefault();const c=String(new FormDat
 document.querySelectorAll('[data-cat-rename]').forEach(b=>b.onclick=()=>{const old=b.dataset.catRename,n=prompt('Nuevo nombre de categoría',old)?.trim();if(!n||n===old)return;if(n.length>80||cats.some(x=>x!==old&&searchText(x)===searchText(n)))return msg('Nombre inválido o duplicado.');const row=cloudCategories[index].find(x=>x.nombre===old);if(!row)return; if(d.products.some(p=>p.category===old))return msg('Reasigna los productos locales antes de renombrar esta categoría.');categoryAction(()=>editarCategoria(businessIds[index],row.id,n))});
 document.querySelectorAll('[data-cat-remove]').forEach(b=>b.onclick=()=>{const c=b.dataset.catRemove;if(cloudProducts[index].some(p=>p.category===c)||d.products.some(p=>p.category===c))return msg('Reasigna los productos antes de eliminar esta categoría.');const row=cloudCategories[index].find(x=>x.nombre===c);if(row&&confirm('¿Eliminar la categoría '+c+'?'))categoryAction(()=>eliminarCategoria(businessIds[index],row.id))});$('localBackup').onclick=()=>{const stamp=new Date().toISOString(),blob=new Blob([JSON.stringify({version:'2.4.1',exportedAt:stamp,business:d},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='inventario-respaldo-'+stamp.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);commit({lastBackup:stamp})};}
 
-if(window.inventoryProfile?.rol==='administrador') refreshCategories(current);
-else { businessIds[0]=window.inventoryProfile.negocio_id; $('business').innerHTML='<option value="0">Negocio asignado</option>'; $('business').disabled=true;  current=0; page='Proveedores'; render(); }
+restoreNavigation();
+if(window.inventoryProfile?.rol==='administrador') { $('business').value=String(current); refreshCategories(current); }
+else { businessIds[0]=window.inventoryProfile.negocio_id; $('business').innerHTML='<option value="0">Negocio asignado</option>'; $('business').disabled=true;  current=0; if(window.inventoryProfile.rol==='empleado')refreshEmployeeProductAccess(true);else render(); }
 
 function mostrarProductoDuplicado(p, index, code, scanButton) {
  const d=document.createElement('dialog');
@@ -943,3 +949,99 @@ function mostrarProductoDuplicado(p, index, code, scanButton) {
  d.addEventListener('close',()=>{d.remove();if(again&&scanButton.isConnected&&!scanButton.disabled)scanButton.click();else if(scanButton.isConnected)scanButton.focus()},{once:true});
  d.showModal();
 }
+
+function setupEmployeePermissions(){
+ const panel=$('employeePermissions'), negocio=businessIds[current], index=current;
+ const controls=[...panel.querySelectorAll('[data-permission]')], status=$('permissionStatus'), reload=$('permissionReload');
+ let confirmed=null,busy=false;
+ const live=()=>panel.isConnected&&page==='Configuración'&&current===index&&businessIds[index]===negocio&&window.inventoryProfile?.rol==='administrador';
+ const paint=()=>{for(const c of controls){c.checked=confirmed?.['empleado_'+c.dataset.permission]===true;c.disabled=busy||!confirmed;}reload.disabled=busy;};
+ const accept=value=>{if(!value||controls.some(c=>typeof value['empleado_'+c.dataset.permission]!=='boolean'))throw Error('Respuesta inválida');confirmed=value;};
+ async function load(){if(busy||!live())return;busy=true;confirmed=null;paint();status.textContent='Consultando permisos…';try{const {data,error}=await supabaseClient.rpc('consultar_permisos_empleado',{p_negocio_id:negocio});if(error)throw error;if(!live())return;accept(data);status.textContent='Permisos actualizados.';}catch(e){if(live())status.textContent='No se pudieron consultar los permisos. Reintenta.';console.error(e);}finally{busy=false;if(live())paint();}}
+ for(const c of controls)c.onchange=async()=>{if(busy||!confirmed||!live())return;const wanted=c.checked;busy=true;paint();status.textContent='Guardando permiso…';try{const {data,error}=await supabaseClient.rpc('configurar_permiso_empleado',{p_negocio_id:negocio,p_permiso:c.dataset.permission,p_activar:wanted});if(error)throw error;if(!live())return;accept(data);if(confirmed['empleado_'+c.dataset.permission]!==wanted)throw Error('Cambio no confirmado');status.textContent='Permiso guardado en Supabase.';}catch(e){confirmed=null;if(live())status.textContent='No se pudo confirmar el cambio. Actualiza los permisos antes de reintentar.';console.error(e);}finally{busy=false;if(live())paint();}};
+ reload.onclick=load;load();
+}
+
+// Registro exclusivo del empleado; no consulta el catálogo administrativo.
+async function refreshEmployeeProductAccess(initial=false){
+ if(window.inventoryProfile?.rol!=='empleado'||employeeAccessBusy)return;
+ employeeAccessBusy=true;
+ try{
+  const {data,error}=await supabaseClient.rpc('puede_registrar_productos',{p_negocio_id:businessIds[0]});
+  const allowed=!error&&data===true;
+  const changed=allowed!==employeeProductAllowed; employeeProductAllowed=allowed;
+  if(initial){restoreNavigation();render();}
+  else if(changed&&page==='Productos'){updateEmployeeRegisterControl();}
+ }catch(e){employeeProductAllowed=false;if(initial)render();else if(page==='Productos')updateEmployeeRegisterControl();}
+ finally{employeeAccessBusy=false;}
+}
+setInterval(()=>{if(!document.hidden)refreshEmployeeProductAccess()},15000);
+async function openEmployeeProductForm(){
+ const root=$('content'), negocio=businessIds[0];
+ if(!employeeProductAllowed)return;
+ const host=$('employeeRegisterHost');if(!host)return;
+ host.innerHTML='<button type="button" id="employeeCancelRegister">Cancelar</button><p id="employeeProductStatus">Consultando permisos y categorías…</p><div id="employeeProductForm"></div>';
+ const cancel=$('employeeCancelRegister'); cancel.onclick=()=>{host.replaceChildren();updateEmployeeRegisterControl();};
+ const target=$('employeeProductForm'), status=$('employeeProductStatus');
+ try{
+  const {data:ctx,error}=await supabaseClient.rpc('contexto_registro_producto',{p_negocio_id:negocio});
+  if(error)throw error;
+  if(!target.isConnected||!employeeProductAllowed)return;
+  if(typeof ctx?.automatico!=='boolean'||!Array.isArray(ctx.categorias))throw Error('Configuración inválida');
+  status.textContent='Registro de productos en Supabase';
+  target.innerHTML=`<form id="employeeNewProduct" class="panel"><h3>Agregar producto</h3><div class="product-grid"><label>Código interno<input name="code" ${ctx.automatico?'readonly placeholder="Automático"':'required'} maxlength="100"></label><label>Código de barras<input name="barcode"></label><label>Nombre<input name="name" required></label><label>Categoría<select name="category" required><option value="">Seleccionar</option>${ctx.categorias.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('')}</select></label><label>Precio de venta<input name="price" type="number" min="0" step="0.01" required></label><label>Stock inicial<input name="stock" type="number" min="0" max="2147483647" step="1" value="0" required></label></div>${productPhotoMarkup()}<label>Descripción<textarea name="description"></textarea></label><button class="green" type="submit">Guardar producto</button><p role="status" id="employeeSaveStatus"></p></form>`;
+  const form=$('employeeNewProduct'), msg=$('employeeSaveStatus'), button=form.querySelector('button[type=submit]');let pending=null,busy=false;
+  const photo=setupProductPhoto(form,negocio,null,null,()=>busy||!!pending||!employeeProductAllowed,()=>{});
+  const controls=()=>form.querySelectorAll('input,select,textarea,button');
+  form.onsubmit=async e=>{e.preventDefault();if(busy||!employeeProductAllowed||!form.isConnected)return;
+   if(!pending){const f=new FormData(form),v=k=>String(f.get(k)||'').trim();if(!v('name')||(!ctx.automatico&&!v('code')))return;let photoPath;try{photoPath=photo.value()}catch(err){msg.textContent=err.message;return;}pending={p_foto_url:photoPath,p_operacion_id:crypto.randomUUID(),p_negocio_id:negocio,p_categoria_id:v('category'),p_codigo:ctx.automatico?null:v('code'),p_codigo_barras:v('barcode')||null,p_nombre:v('name'),p_precio_venta:Number(v('price')),p_stock_inicial:Number(v('stock')),p_descripcion:v('description')||null};}
+   busy=true;cancel.disabled=true;controls().forEach(x=>x.disabled=true);msg.textContent='Guardando…';
+   try{await photo.upload();await registrarProductoGestion(pending);pending=null;photo.clear();form.reset();msg.textContent='Producto registrado en Supabase.';await refreshEmployeeCatalog();}
+   catch(err){msg.textContent='Registro no confirmado: '+(err.message||'Error de conexión');if(/^(22|23|42|P0)/.test(String(err.code||''))&&!photo.hasUploaded())pending=null; if(pending)msg.textContent+=' Reintenta con los mismos datos; no cambies la imagen.';}
+   finally{busy=false;button.disabled=false;button.textContent=pending?'Reintentar mismo registro':'Guardar producto';cancel.disabled=!!pending;if(!pending)controls().forEach(x=>x.disabled=false);}
+  };
+ }catch(e){if(target.isConnected)status.textContent='No se pudo habilitar el registro: '+(e.message||'Error de conexión');}
+}
+
+// Catálogo de solo lectura, independiente del permiso de registro.
+let employeeCatalogRefresh=null;
+function updateEmployeeRegisterControl(){
+ const button=$('employeeAddProduct'),host=$('employeeRegisterHost');
+ if(!button||!host)return;
+ button.hidden=!employeeProductAllowed;
+ if(!employeeProductAllowed)host.replaceChildren();
+}
+async function refreshEmployeeCatalog(){if(employeeCatalogRefresh)await employeeCatalogRefresh();}
+function employeeProductPage(){
+ const root=$('content'), negocio=businessIds[0];
+ root.innerHTML=`<h1>Productos</h1><button class="green" id="employeeAddProduct" hidden>Agregar producto</button><div id="employeeRegisterHost"></div><section class="panel"><div class="product-grid"><label>Buscar<input id="employeeCatalogSearch" placeholder="Nombre o código"></label><label>Categoría<select id="employeeCatalogCategory"><option value="">Todas</option></select></label><label>Existencias<select id="employeeCatalogStock"><option value="">Todas</option><option value="available">Disponibles</option><option value="empty">Agotados</option></select></label></div><p id="employeeCatalogStatus" role="status"></p><div class="pos-grid" id="employeeCatalogGrid"></div><button id="employeeCatalogMore" hidden>Ver más</button></section>`;
+ const grid=$('employeeCatalogGrid'),search=$('employeeCatalogSearch'),category=$('employeeCatalogCategory'),stock=$('employeeCatalogStock'),status=$('employeeCatalogStatus'),more=$('employeeCatalogMore');
+ let rows=[],limit=40,busy=false,signature=null;
+ const live=()=>grid.isConnected&&page==='Productos'&&businessIds[0]===negocio;
+ const norm=v=>String(v??'').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ function draw(){
+  if(!live())return;
+  const q=norm(search.value.trim()), matches=rows.filter(p=>(!category.value||p.categoria===category.value)&&(!stock.value||(stock.value==='available'?p.stock>0:p.stock<=0))&&[p.nombre,p.codigo,p.codigo_barras].some(v=>norm(v).includes(q)));
+  status.textContent=`${matches.length} producto(s)`;
+  grid.innerHTML=matches.slice(0,limit).map(p=>`<article class="pos-card"><div class="pos-photo" data-photo="${esc(p.id)}">Sin foto</div><strong>${esc(p.nombre)}</strong><small>${esc(p.codigo)} · ${esc(p.codigo_barras||'')}</small><small>${esc(p.categoria||'Sin categoría')}</small><b>${money(p.precio_venta)}</b><small>Existencias: ${esc(p.stock)}</small></article>`).join('')||'<p>No hay productos que coincidan.</p>';
+  more.hidden=matches.length<=limit;
+  for(const el of grid.querySelectorAll('[data-photo]')){const item=rows.find(p=>String(p.id)===el.dataset.photo);if(item?.foto_url)urlFotoProducto(negocio,item.foto_url).then(url=>{if(url&&el.isConnected){const img=document.createElement('img');img.src=url;img.alt=item.nombre;img.loading='lazy';img.onerror=()=>{el.textContent='Sin foto'};el.replaceChildren(img);}}).catch(()=>{});}
+ }
+ async function load(){
+  if(!live()||busy)return;busy=true;
+  try{
+   const next=[];
+   for(let offset=0;;offset+=200){
+    const {data,error}=await supabaseClient.rpc('catalogo_empleado_lectura',{p_negocio_id:negocio,p_offset:offset});
+    if(error)throw error;if(!live())return;if(!Array.isArray(data))throw Error('Respuesta inválida');next.push(...data);if(data.length<200)break;
+   }
+   const key=JSON.stringify(next);if(key===signature)return;signature=key;rows=next;
+   const selected=category.value,cats=[...new Set(rows.map(p=>p.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+   category.innerHTML='<option value="">Todas</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');category.value=cats.includes(selected)?selected:'';draw();
+  }catch(e){if(live()){rows=[];signature=null;grid.replaceChildren();more.hidden=true;status.textContent='No se pudo consultar el catálogo: '+(e.message||'Error de conexión');}}finally{busy=false;}
+ }
+ search.oninput=category.onchange=stock.onchange=()=>{limit=40;draw();};more.onclick=()=>{limit+=40;draw();};
+ $('employeeAddProduct').onclick=()=>{if(employeeProductAllowed&&!$('employeeRegisterHost').hasChildNodes())openEmployeeProductForm();};
+ updateEmployeeRegisterControl();employeeCatalogRefresh=load;status.textContent='Consultando catálogo…';load();
+}
+setInterval(()=>{if(!document.hidden&&window.inventoryProfile?.rol==='empleado'&&page==='Productos')refreshEmployeeCatalog()},15000);
