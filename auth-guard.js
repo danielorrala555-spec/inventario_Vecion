@@ -16,7 +16,7 @@
       if (error) { document.body.style.visibility = ''; alert('No se pudo cerrar sesión.'); return; }
       fail();
     };
-    for (const src of ['reports.js','scanner.js','photo.js','sales.js','billing.js','movements-demo.js','app.js']) {
+    for (const src of ['reports.js','scanner.js','photo.js','sales.js','sales-history.js','billing-settings.js','billing.js','movements-demo.js','app.js']) {
       await new Promise((resolve,reject) => {
         const script = document.createElement('script');
         script.src = src; script.onload = resolve; script.onerror = reject;
