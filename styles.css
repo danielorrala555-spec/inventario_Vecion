@@ -1184,3 +1184,75 @@ tr.client-inactive>td{background:#fff1f2;color:#4c1d24}
  .pos-cart{scroll-margin-top:12px}
  body:has(.pos-mini:not([hidden]):not(.at-cart)) #backTop{bottom:118px}
 }
+
+
+/* Carrito de movimientos: catálogo con desplazamiento independiente */
+.md-dialog #mdResults{max-height:clamp(110px,25vh,240px);overflow-y:auto;border:1px solid #e1e6ed;border-radius:8px;margin:8px 0 16px;overscroll-behavior:contain}
+.md-dialog #mdResults .md-added{background:#eaf7ef;border-left:3px solid #16803c}
+.md-dialog #mdResults .md-added button{background:#d1fae5;color:#166534;font-weight:650}
+.md-dialog .md-section-title{font-size:16px;margin:12px 0 6px}
+.md-dialog #mdSummary{font-weight:600;margin:6px 0 10px}
+.md-dialog #mdCart .tablewrap{max-height:32vh;overflow:auto}
+.md-dialog #mdCart th{position:sticky;top:0;background:#f5f7fa;z-index:1}
+/* Barra horizontal real, fija y sincronizada */
+#horizontalDock{height:20px;padding:0;border:0;border-radius:0;background:#f1f3f5}
+#horizontalRange{display:block;width:100%;height:20px;overflow-x:scroll;overflow-y:hidden;padding:0;margin:0;scrollbar-width:auto;scrollbar-color:#858585 #f1f3f5;cursor:auto}
+#horizontalSpacer{height:1px;pointer-events:none}
+#horizontalRange::-webkit-scrollbar{height:12px}
+#horizontalRange::-webkit-scrollbar-track{background:#f1f3f5}
+#horizontalRange::-webkit-scrollbar-thumb{background:#858585;border-radius:8px;border:2px solid #f1f3f5}
+/* Carrito de venta: opción D */
+.pos-cart{background:#e6ebf1}
+.pos-qty button[data-step="-1"]{background:#fce4e4;color:#b91c1c}
+.pos-qty button[data-step="1"]{background:#dcfce7;color:#15803d}
+.pos-qty button[data-step="-1"]:hover:not(:disabled){background:#f8cccc}
+.pos-qty button[data-step="1"]:hover:not(:disabled){background:#bbf7d0}
+.pos-qty button:disabled{opacity:.45}
+.progressive-footer{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px;color:#64748b}
+.progressive-footer button[hidden]{display:none}
+
+/* Contraste del carrito y accion de vaciado */
+.pos-cart #posClear{background:#fce4e4;color:#991b1b;border:1px solid #efb4b4}
+.pos-cart #posClear:hover:not(:disabled){background:#fecaca}
+.pos-cart #posClear:focus-visible{outline:2px solid #b91c1c;outline-offset:2px}
+.pos-cart .pos-line{border-bottom-color:#cbd5e1}
+
+/* Superficies de trabajo gris suave; se conservan los colores de acciones. */
+#inventory {--work-bg:#e5e9ed;--work-panel:#f1f3f5;--work-input:#f7f8fa;--work-border:#cdd5dd}
+#inventory #content,#inventory .dashboard-view{background:var(--work-bg);min-height:calc(100vh - 80px)}
+#inventory > main > header{background:#edf0f3}
+#content :is(.card,.panel,.tablewrap,.pos-catalog){background:var(--work-panel);border-color:var(--work-border)}
+#content .pos-cart{background:#e0e5ea;border-color:var(--work-border)}
+#content .pos-card{background:#eef1f4;border-color:var(--work-border)}
+#content .pos-photo{background:#e3e8ed}
+#content :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background:var(--work-input);border-color:var(--work-border)}
+#content .cal-day:not(.cal-today){background:#edf0f3}
+#content .cal-blank{background:#e3e7eb}
+#content .cal-today{background:#dcefe4}
+#content .settings-grid .panel{background:var(--work-panel)}
+#content .dashboard-view .nav-icon,.dashboard-view .nav-icon{width:18px;height:18px;flex:0 0 18px}
+.dashboard-view .cards{margin:20px 0 12px;gap:14px}
+.dashboard-view .dash-metric{padding:16px;border-radius:9px}
+.dash-label,.dash-heading{display:flex;align-items:center;gap:8px}
+.dashboard-view .dash-metric strong{font-size:28px;margin:6px 0}
+.dash-metric small{color:#526174;font-size:12px}
+.dash-stock strong{color:#a15b0b}
+.dash-refresh{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.dash-refresh p{margin:0}.dash-refresh button{background:transparent;border:1px solid #b8c4cf}
+.dashboard-view .panel{padding:16px;border-radius:9px;min-width:0}
+.dash-heading{margin:0 0 12px;font-size:16px;flex-wrap:wrap}
+.dash-heading small{margin-left:auto;font-size:11px;font-weight:500;background:#e1e7eb;padding:4px 7px;border-radius:10px}
+.dash-alert{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(65px,auto);gap:8px;align-items:center;padding:12px 0;border-top:1px solid #d4dbe1;font-size:13px;overflow-wrap:anywhere}
+.dash-pill{padding:4px 8px;border-radius:12px;white-space:nowrap;font-size:12px}
+.dash-danger{background:#f9dede;color:#991b1b}.dash-warning{background:#f7e7cb;color:#854d0e}
+.dash-danger-text{color:#991b1b}.dash-warning-text{color:#854d0e}
+.dash-link{display:block;width:100%;background:transparent;border-top:1px solid #d4dbe1;border-radius:0;margin-top:4px;color:#334155}
+.dashboard-view #dashEvents h4{margin:12px 0 6px}.dashboard-view #dashEvents .cal-agenda{border-radius:7px;margin:7px 0;padding:10px 12px}
+@media(max-width:950px){.dashboard-view .panels{grid-template-columns:1fr}}
+@media(max-width:480px){.dash-alert{grid-template-columns:minmax(0,1fr) auto}.dash-alert small{grid-column:1/-1}.dashboard-view .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-view .dash-metric{padding:10px}.dashboard-view .dash-metric strong{font-size:22px}}
+
+/* Colores de controles POS: base igual al hover anterior */
+.pos-cart .pos-qty button[data-step="-1"]{background:#f8cccc;color:#991b1b}
+.pos-cart .pos-qty button[data-step="1"],.pos-cart #posPreview{background:#bbf7d0;color:#166534}
+.pos-cart .pos-qty button[data-step="-1"]:hover:not(:disabled){background:#f3b5b5}
+.pos-cart .pos-qty button[data-step="1"]:hover:not(:disabled),.pos-cart #posPreview:hover:not(:disabled){background:#86efac;color:#14532d}
