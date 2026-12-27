@@ -1256,3 +1256,35 @@ tr.client-inactive>td{background:#fff1f2;color:#4c1d24}
 .pos-cart .pos-qty button[data-step="1"],.pos-cart #posPreview{background:#bbf7d0;color:#166534}
 .pos-cart .pos-qty button[data-step="-1"]:hover:not(:disabled){background:#f3b5b5}
 .pos-cart .pos-qty button[data-step="1"]:hover:not(:disabled),.pos-cart #posPreview:hover:not(:disabled){background:#86efac;color:#14532d}
+
+/* Navegación móvil inferior, inspirada en Digital Universe. */
+@media screen and (max-width:700px){
+ #inventory{--mobile-dock:64px;--mobile-bottom:calc(var(--mobile-dock) + env(safe-area-inset-bottom,0px));}
+ #inventory > aside,#inventory > aside.menu-open,#inventory > aside:has(:focus-visible),#inventory > aside:hover{
+  position:fixed;inset:auto 0 0; width:100%;height:var(--mobile-bottom);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));
+  display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;transition:none;z-index:10;
+  border-top:1px solid #34495d;box-shadow:0 -3px 14px #17253622;overscroll-behavior-x:contain;
+ }
+ #inventory > aside::-webkit-scrollbar{display:none}
+ #inventory > aside #menuToggle,#inventory > aside .business-slot{display:none}
+ #inventory > aside nav{display:flex;flex:0 0 auto;align-items:center;gap:6px;overflow:visible}
+ #inventory > aside nav button,#inventory > aside #logout{position:relative;display:flex;flex:0 0 48px;width:48px;height:48px;align-items:center;justify-content:center;padding:0;margin:0;border-radius:9px;gap:0;color:#cbd5e1}
+ #inventory > aside nav button.active{background:#30495e;color:#9ddcf2}
+ #inventory > aside nav button.active::after{content:'';position:absolute;bottom:3px;left:14px;right:14px;height:2px;border-radius:2px;background:#9ddcf2}
+ #inventory > aside .nav-label{display:none}
+ #inventory > aside nav button:focus-visible,#inventory > aside #logout:focus-visible{outline:2px solid #9ddcf2;outline-offset:-3px}
+ #inventory > main{width:100%;min-width:0}
+ #inventory #content{padding-bottom:calc(var(--mobile-bottom) + 48px)}
+ #inventory #horizontalDock{bottom:var(--mobile-bottom)}
+ #inventory #backTop{bottom:calc(var(--mobile-bottom) + 36px);right:12px}
+ #inventory .pos-mini{left:8px;right:8px;bottom:calc(var(--mobile-bottom) + 24px)}
+ body:has(.pos-mini:not([hidden]):not(.at-cart)) #inventory #backTop{bottom:calc(64px + env(safe-area-inset-bottom,0px) + 140px)}
+}
+
+/* Selector de negocio real: disponible también en el menú móvil. */
+@media screen and (max-width:700px){
+ #inventory > aside .business-slot{display:block;flex:0 0 132px;height:48px;overflow:visible}
+ #inventory > aside .business-expanded{visibility:visible;position:static;height:100%;display:flex;align-items:center}
+ #inventory > aside .business-compact,#inventory > aside .business-expanded h2,#inventory > aside .business-expanded label{display:none}
+ #inventory > aside .business-expanded select{display:block;width:100%;min-width:0;margin:0;padding:6px;font-size:12px;min-height:44px}
+}

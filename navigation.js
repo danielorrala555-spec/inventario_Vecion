@@ -5,6 +5,24 @@ function navIcon(name) {
 (()=>{
  const aside=document.querySelector('#inventory > aside'), toggle=document.getElementById('menuToggle'), content=document.getElementById('content'), dock=document.getElementById('horizontalDock'), range=document.getElementById('horizontalRange'), top=document.getElementById('backTop');
  let active=null, frame=0;
+ const mobile=matchMedia('(max-width:700px)'), nav=document.getElementById('nav');
+ let lastPage=null;
+ function revealActive(){
+  const selected=nav.querySelector('button.active');
+  if(!mobile.matches){lastPage=null;return;}
+  if(!selected||!aside.clientWidth)return;
+  const page=selected.dataset.page;
+  if(page===lastPage)return;
+  lastPage=page;
+  const a=aside.getBoundingClientRect(), b=selected.getBoundingClientRect();
+  if(b.left<a.left+8||b.right>a.right-8){
+   aside.scrollTo({left:aside.scrollLeft+b.left-a.left-(a.width-b.width)/2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+ }
+ new MutationObserver(()=>requestAnimationFrame(revealActive)).observe(nav,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+ mobile.addEventListener('change',()=>{lastPage=null;requestAnimationFrame(revealActive);});
+ new ResizeObserver(revealActive).observe(aside);
+
  toggle.addEventListener('click',()=>{const open=aside.classList.toggle('menu-open');toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Contraer menú':'Expandir menú');schedule();});
  document.addEventListener('pointerdown',e=>{if(!aside.contains(e.target)){aside.classList.remove('menu-open');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Expandir menú');}});
  function update(){frame=0;const candidates=[...content.querySelectorAll('.tablewrap')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.bottom>0&&r.top<innerHeight-20&&el.scrollWidth>el.clientWidth+1;});active=candidates.sort((a,b)=>Math.abs(a.getBoundingClientRect().top)-Math.abs(b.getBoundingClientRect().top))[0]||null;dock.hidden=!active;if(active){const r=active.getBoundingClientRect();dock.style.left=`${Math.max(0,r.left)}px`;dock.style.width=`${Math.min(r.width,innerWidth-r.left)}px`;document.getElementById('horizontalSpacer').style.width=`${active.scrollWidth}px`;if(Math.abs(range.scrollLeft-active.scrollLeft)>1)range.scrollLeft=active.scrollLeft;}top.hidden=window.scrollY<300;}
